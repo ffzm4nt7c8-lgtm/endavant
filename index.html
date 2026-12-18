@@ -25,12 +25,10 @@ html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--fon
 .tip{background:var(--panel);border:0;border-radius:8px;box-shadow:var(--shadow);font:600 12.5px var(--font);color:var(--ink);padding:5px 9px}
 .tip:before{display:none}
 
-/* top-right: map / satellite */
 .toggle{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;display:flex;background:var(--panel);border-radius:12px;box-shadow:var(--shadow);padding:3px}
 .toggle button{border:0;background:none;padding:8px 12px;border-radius:9px;font:600 12px var(--font);color:var(--ink2);cursor:pointer}
 .toggle button.on{background:var(--ink);color:var(--panel)}
 
-/* about */
 .aboutBtn{position:fixed;top:var(--gap);right:var(--gap);z-index:500;height:34px;padding:0 13px;border:0;border-radius:11px;background:var(--panel);box-shadow:var(--shadow);font:600 12px var(--font);color:var(--ink2);cursor:pointer}
 .aboutBtn:hover{color:var(--ink)}
 .about{position:fixed;top:calc(var(--gap) + 42px);right:var(--gap);z-index:1200;width:min(320px,calc(100vw - 40px));background:var(--panel);border-radius:16px;box-shadow:var(--shadow);padding:20px;font-size:13px;line-height:1.5;color:var(--ink2);display:none}
@@ -40,7 +38,6 @@ html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--fon
 .about h5{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin:14px 0 4px}
 .about a{color:var(--ink)}
 
-/* search dock */
 .dock{position:fixed;left:var(--gap);bottom:var(--gap);z-index:1000;width:min(380px,calc(100vw - 2*var(--gap)));transition:all .45s var(--ease)}
 .search{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;background:var(--panel);border-radius:16px;box-shadow:var(--shadow);border:1.5px solid transparent;transition:border-color .2s}
 .search:focus-within{border-color:var(--ink)}
@@ -64,7 +61,6 @@ html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--fon
 .item .chips{margin-left:auto;display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end}
 .item .chips .chip{min-width:24px;height:18px;font-size:10px;padding:0 5px;cursor:default}
 
-/* sidebar */
 .side{position:fixed;top:0;left:0;bottom:0;width:min(420px,100vw);background:var(--panel);z-index:900;transform:translateX(-102%);transition:transform .5s var(--ease);box-shadow:20px 0 60px rgba(0,0,0,.12);display:flex;flex-direction:column}
 body.open .side{transform:none}
 body.open .dock{bottom:auto;top:var(--gap)}
@@ -169,7 +165,6 @@ function setBase(isSat){
 }
 bMap.onclick=()=>setBase(false);bSat.onclick=()=>setBase(true);
 
-// about popup
 aboutBtn.onclick=e=>{e.stopPropagation();about.classList.toggle("show");};
 document.addEventListener("click",e=>{if(!about.contains(e.target)&&e.target!==aboutBtn)about.classList.remove("show");});
 
@@ -210,7 +205,7 @@ async function loadMetro(){
       const p=f.properties, id=p.NOM_LINIA||("L"+p.CODI_LINIA);
       const coords=f.geometry.type==="MultiLineString"?f.geometry.coordinates.map(a=>a.map(c=>[c[1],c[0]])):f.geometry.coordinates.map(c=>[c[1],c[0]]);
       if(lineById[id])return;
-      addLine({id,op:"tmb",c:"#"+(p.COLOR_LINIA||"888888"),n:p.DESC_LINIA||id,s:[],geo:coords,code:p.CODI_LINIA});
+      addLine({id,op:"tmb",light:p.COLOR_TEXT_LINIA==="000000",c:"#"+(p.COLOR_LINIA||"888888"),n:p.DESC_LINIA||id,s:[],geo:coords,code:p.CODI_LINIA,order:p.ORDRE_LINIA||99});
     });
     buildIndex();
   }catch(e){console.warn("Metro no carregat:",e);}
@@ -234,7 +229,7 @@ function highlight(ids,sel){
 
 // ---------- CAMERA ----------
 function sidePad(){return openState&&innerWidth>700?Math.min(420,innerWidth):0;}
-function fitLine(id){map.flyToBounds(lineById[id].layer.getBounds(),{paddingTopLeft:[sidePad()+40,80],paddingBottomRight:[40,80],maxZoom:12,duration:.9});}
+function fitLine(id){map.flyToBounds(lineById[id].layer.getBounds(),{paddingTopLeft:[sidePad()+40,80],paddingBottomRight:[40,80],maxZoom:13,duration:.9});}
 
 // ---------- SEARCH + PROGRESSIVE LEGEND ----------
 const q=document.getElementById("q"),pop=document.getElementById("pop");
@@ -247,7 +242,7 @@ function buildIndex(){
 }
 buildIndex();
 function legendHTML(){
-  const grp=op=>Object.values(lineById).filter(l=>l.op===op&&l.id.length<4);
+  const grp=op=>Object.values(lineById).filter(l=>l.op===op&&!["MON","NUR"].includes(l.id)).sort((a,b)=>(a.order||0)-(b.order||0));
   const names={rod:"Rodalies",fgc:"FGC",tmb:"Metro"};
   return `<div class="legend">${["rod","fgc","tmb"].filter(op=>grp(op).length).map(op=>`<h4>${names[op]}</h4><div class="row">${grp(op).map(l=>chip(l.id)).join("")}</div>`).join("")}</div>`;
 }
