@@ -21,6 +21,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--fon
 .leaflet-control-attribution{background:rgba(244,244,242,.9)!important;font-size:10px;color:var(--ink3)}
 .leaflet-control-attribution a{color:var(--ink2)}
 .sat .leaflet-tile-pane{filter:saturate(.75) brightness(.95)}
+.calm{filter:grayscale(1) contrast(.85) brightness(1.06)}
 .lbl{background:none;border:0;box-shadow:none;padding:0;font-size:11.5px;color:var(--ink);font-weight:500;
   text-shadow:0 0 3px #f4f4f2,0 0 3px #f4f4f2,0 0 3px #f4f4f2,0 0 3px #f4f4f2}
 .lbl.major{font-weight:700;font-size:12.5px}
@@ -150,8 +151,8 @@ const MAJOR=new Set(["Barcelona-Sants","Plaça de Catalunya","Girona","Lleida Pi
 const CAT_BOUNDS=[[40.5,0.15],[42.9,3.35]];
 const map=L.map("map",{zoomControl:false,attributionControl:true,minZoom:7,maxZoom:18,maxBounds:[[39.8,-0.6],[43.5,4.2]],zoomSnap:.25});
 map.fitBounds(CAT_BOUNDS,{padding:[30,30]});
-const base=L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:20,
-  attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a> · Dades: Rodalies, FGC, TMB'}).addTo(map);
+const base=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,className:"calm",
+  attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Dades: Rodalies, FGC, TMB'}).addTo(map);
 const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,
   attribution:'Imatges © Esri, Maxar, Earthstar Geographics · Dades: Rodalies, FGC, TMB'});
 function setBase(isSat){
