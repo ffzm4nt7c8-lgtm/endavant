@@ -3,59 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Endevant · Transport públic de Catalunya</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{
   --bg:#dcdcda; --ink:#1d2326; --ink2:#5b6468; --ink3:#9aa2a5;
-  --panel:#f4f4f2; --line:#e3e3e0; --hover:#e9e9e6;
-  --gap:20px; --sideW:420px;
+  --panel:#f4f4f2; --line:#e3e3e0; --hover:#e9e9e6; --soft:#e6e6e3;
+  --gap:20px; --sideW:420px; --barH:52px;
   --font:"Avenir Next","Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;
   --ease:cubic-bezier(.2,.7,.1,1);
   --shadow:0 1px 2px rgba(0,0,0,.06),0 10px 30px rgba(0,0,0,.10);
 }
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#16181a; --ink:#ecedeb; --ink2:#a9b0b3; --ink3:#6f777a;
+    --panel:#222527; --line:#303436; --hover:#2b2f31; --soft:#2e3234;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.45);
+  }
+  .calm{filter:invert(1) hue-rotate(180deg) saturate(.3) brightness(.85) contrast(.9)!important}
+}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
 #map{position:fixed;inset:0;background:var(--bg)}
-.leaflet-container{font-family:var(--font)}
+.leaflet-container{font-family:var(--font);background:var(--bg)}
 .leaflet-control-attribution{display:none}
 .calm{filter:saturate(.35) contrast(.95) brightness(1.03)}
-.sat .leaflet-tile-pane{filter:saturate(.8) brightness(.95)}
 .tip{background:var(--panel);border:0;border-radius:8px;box-shadow:var(--shadow);font:600 12.5px var(--font);color:var(--ink);padding:5px 9px}
 .tip:before{display:none}
 
-/* Map / Satellite — top right, compact */
 .toggle{position:fixed;right:var(--gap);top:var(--gap);z-index:500;display:flex;background:var(--panel);border-radius:10px;box-shadow:var(--shadow);padding:2px}
 .toggle button{border:0;background:none;padding:6px 10px;border-radius:8px;font:600 11px var(--font);color:var(--ink2);cursor:pointer}
 .toggle button.on{background:var(--ink);color:var(--panel)}
 
-/* Info — bottom right, small circle */
 .info{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;width:30px;height:30px;border-radius:50%;border:0;background:var(--panel);box-shadow:var(--shadow);color:var(--ink2);cursor:pointer;display:grid;place-items:center}
 .info:hover{color:var(--ink)}
 .about{position:fixed;right:var(--gap);bottom:calc(var(--gap) + 40px);z-index:1200;width:min(300px,calc(100vw - 40px));background:var(--panel);border-radius:16px;box-shadow:var(--shadow);padding:18px;font-size:13px;line-height:1.5;color:var(--ink2);display:none}
 .about.show{display:block}
 .about h3{font-size:17px;color:var(--ink);letter-spacing:-.01em}
-.about .tag{display:inline-block;margin:6px 0 12px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:5px;background:#e6e6e3}
+.about .tag{display:inline-block;margin:6px 0 12px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:5px;background:var(--soft)}
 .about h5{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin:12px 0 4px}
 .about a{color:var(--ink)}
 
-/* Search dock */
-.dock{position:fixed;left:var(--gap);bottom:var(--gap);z-index:1000;width:min(380px,calc(100vw - 2*var(--gap)));transition:all .45s var(--ease)}
-.search{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;background:var(--panel);border-radius:16px;box-shadow:var(--shadow);border:1.5px solid transparent;transition:border-color .2s}
-.search:focus-within{border-color:var(--ink)}
+/* One card: search bar on top, panel grows beneath it as it rises */
+.dock{position:fixed;left:var(--gap);bottom:var(--gap);z-index:1000;width:min(380px,calc(100vw - 2*var(--gap)));transition:width .55s var(--ease)}
+body.open .dock{width:min(var(--sideW),calc(100vw - 2*var(--gap)))}
+.card{background:var(--panel);border-radius:18px;box-shadow:var(--shadow);height:var(--barH);display:flex;flex-direction:column;overflow:hidden;transition:height .55s var(--ease)}
+body.open .card{height:calc(100vh - 2*var(--gap));height:calc(100dvh - 2*var(--gap))}
+.search{flex:none;display:flex;align-items:center;gap:10px;height:var(--barH);padding:0 8px 0 16px;border-bottom:1px solid transparent;transition:border-color .3s}
+body.open .search{border-bottom-color:var(--line)}
 .search svg{flex:none;color:var(--ink3)}
-.search input{flex:1;border:0;outline:0;background:none;font:500 16px var(--font);color:var(--ink)}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;font:500 16px var(--font);color:var(--ink)}
 .search input::placeholder{color:var(--ink3)}
-.kbd{font-size:11px;color:var(--ink3);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+.close{flex:none;width:36px;height:36px;border-radius:11px;border:0;background:var(--soft);cursor:pointer;font-size:14px;color:var(--ink2);opacity:0;pointer-events:none;transition:opacity .25s}
+body.open .close{opacity:1;pointer-events:auto}
+.close:hover{color:var(--ink)}
+.side{flex:1;overflow:auto;padding:24px 24px 32px;opacity:0;transform:translateY(12px);transition:opacity .3s,transform .45s var(--ease)}
+body.open .side{opacity:1;transform:none;transition-delay:.15s}
+
 .pop{margin-bottom:8px;background:var(--panel);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;display:none}
 .pop.show{display:block}
 .legend{padding:12px 12px 6px}
 .legend h4{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:0 2px 6px}
 .legend .row{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
-.chip{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 7px;border-radius:6px;font-size:11.5px;font-weight:700;color:#fff;border:0;cursor:pointer;font-family:var(--font);letter-spacing:.02em;transition:transform .15s,opacity .2s}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 7px;border-radius:6px;font-size:11.5px;font-weight:700;color:#fff;border:0;cursor:pointer;font-family:var(--font);letter-spacing:.02em;transition:transform .15s}
 .chip:hover{transform:translateY(-1px)}
-.chip.light{color:var(--ink)}
+.chip.light{color:#1d2326}
 .item{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;border-top:1px solid var(--line)}
 .item:first-child{border-top:0}
 .item.act,.item:hover{background:var(--hover)}
@@ -63,31 +77,23 @@ html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--fon
 .item .sub{font-size:12px;color:var(--ink3)}
 .item .chips{margin-left:auto;display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end}
 .item .chips .chip{min-width:24px;height:18px;font-size:10px;padding:0 5px;cursor:default}
+.side .item{border-radius:10px;border-top:0;padding:10px}
 
-/* Floating sidebar */
-.side{position:fixed;top:var(--gap);left:var(--gap);bottom:var(--gap);width:min(var(--sideW),calc(100vw - 2*var(--gap)));background:var(--panel);z-index:900;border-radius:20px;box-shadow:var(--shadow);transform:translateX(calc(-100% - 2*var(--gap)));transition:transform .5s var(--ease);display:flex;flex-direction:column;overflow:hidden}
-body.open .side{transform:none}
-body.open .dock{bottom:auto;top:calc(var(--gap) + 12px);left:calc(var(--gap) + 12px);width:calc(min(var(--sideW),100vw - 2*var(--gap)) - 72px)}
-body.open .search{box-shadow:none;background:#ebebe8}
-.side .body{flex:1;overflow:auto;padding:88px 24px 32px}
 .side h2{font-size:28px;line-height:1.1;letter-spacing:-.02em;font-weight:700}
 .side .meta{font-size:13px;color:var(--ink2);margin-top:6px}
 .side h5{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:28px 0 10px}
-.side .item{border-radius:10px;border-top:0;padding:10px 10px}
 .lineRow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
 .lineRow:hover .t{text-decoration:underline}
 .lineRow .t{font-size:14px;font-weight:600}
 .lineRow .o{font-size:12px;color:var(--ink3)}
-.live{border:1.5px dashed #c9c9c6;border-radius:14px;padding:16px;font-size:13px;color:var(--ink2);line-height:1.5}
+.live{border:1.5px dashed var(--line);border-radius:14px;padding:16px;font-size:13px;color:var(--ink2);line-height:1.5}
 .live b{color:var(--ink)}
-.pill{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:5px;background:#e6e6e3;color:var(--ink2);margin-bottom:8px}
-.close{position:absolute;top:20px;right:14px;width:40px;height:40px;border-radius:12px;border:0;background:#e6e6e3;cursor:pointer;font-size:15px;color:var(--ink2);z-index:2}
-.close:hover{color:var(--ink)}
+.pill{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 7px;border-radius:5px;background:var(--soft);color:var(--ink2);margin-bottom:8px}
 .stopList{list-style:none;position:relative;padding-left:22px}
 .stopList li{position:relative;padding:7px 0;font-size:14px;cursor:pointer}
 .stopList li:hover{text-decoration:underline}
 .stopList:before{content:"";position:absolute;left:6px;top:14px;bottom:14px;width:3px;border-radius:3px;background:var(--c)}
-.stopList li:before{content:"";position:absolute;left:-20px;top:12px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid var(--c)}
+.stopList li:before{content:"";position:absolute;left:-20px;top:12px;width:9px;height:9px;border-radius:50%;background:var(--panel);border:2px solid var(--c)}
 @media (max-width:700px){.info{bottom:calc(var(--gap) + 64px)}.about{bottom:calc(var(--gap) + 104px)}}
 </style>
 </head>
@@ -106,18 +112,19 @@ body.open .search{box-shadow:none;background:#ebebe8}
   <h5>Dades</h5>
   <div>Rodalies de Catalunya · FGC · TMB (Transports Metropolitans de Barcelona)</div>
   <h5>Mapa i traçats</h5>
-  <div>© <a href="https://www.openstreetmap.org/copyright" target="_blank">col·laboradors d'OpenStreetMap</a><br>Satèl·lit: © Esri, Maxar, Earthstar Geographics</div>
+  <div>© <a href="https://www.openstreetmap.org/copyright" target="_blank">col·laboradors d'OpenStreetMap</a><br>Satèl·lit i noms: © Esri, Maxar, Earthstar Geographics</div>
 </div>
-
-<aside class="side" id="side"><button class="close" id="close" aria-label="Tanca">✕</button><div class="body" id="sideBody"></div></aside>
 
 <div class="dock">
   <div class="pop" id="pop"></div>
-  <label class="search">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="q" placeholder="Estació, línia o població" autocomplete="off" spellcheck="false">
-    <span class="kbd">↵</span>
-  </label>
+  <div class="card">
+    <label class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" placeholder="Estació, línia o població" autocomplete="off" spellcheck="false">
+      <button class="close" id="close" aria-label="Tanca" type="button">✕</button>
+    </label>
+    <div class="side" id="sideBody"></div>
+  </div>
 </div>
 
 <script>
@@ -159,17 +166,31 @@ const L_=[
 const lineById={}, linesAt={};
 const MAJOR=new Set(["Barcelona-Sants","Plaça de Catalunya","Girona","Lleida Pirineus","Tarragona","Reus","Manresa","Vic","Figueres","Tortosa","Granollers Centre","Puigcerdà","Sant Vicenç de Calders","Mataró"]);
 
+// ---------- THEME ----------
+const darkMQ=matchMedia("(prefers-color-scheme: dark)");
+let isSat=false;
+const casingColor=()=>isSat?"#111":(darkMQ.matches?"#16181a":"#fff");
+const stopStyle=()=>darkMQ.matches?{color:"#0e1011",fillColor:"#ecedeb"}:{color:"#1d2326",fillColor:"#fff"};
+function applyTheme(){
+  Object.values(lineById).forEach(l=>l.casing&&l.casing.setStyle({color:casingColor()}));
+  Object.values(stationMarkers).forEach(m=>m.setStyle(stopStyle()));
+}
+darkMQ.addEventListener("change",applyTheme);
+
 // ---------- MAP ----------
 const CAT_BOUNDS=[[40.5,0.15],[42.9,3.35]];
 const map=L.map("map",{zoomControl:false,attributionControl:false,minZoom:7,maxZoom:18,maxBounds:[[39.8,-0.6],[43.5,4.2]],zoomSnap:.25});
 map.fitBounds(CAT_BOUNDS,{padding:[30,30]});
+const labelsPane=map.createPane("labels");labelsPane.style.zIndex=405;labelsPane.style.pointerEvents="none";
 const base=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,className:"calm"}).addTo(map);
 const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19});
-function setBase(isSat){
-  if(isSat){map.removeLayer(base);sat.addTo(map);}else{map.removeLayer(sat);base.addTo(map);}
-  document.body.classList.toggle("sat",isSat);
-  bMap.classList.toggle("on",!isSat);bSat.classList.toggle("on",isSat);
-  Object.values(lineById).forEach(l=>l.casing&&l.casing.setStyle({color:isSat?"#111":"#fff"}));
+const satLabels=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,pane:"labels"});
+function setBase(s){
+  isSat=s;
+  if(s){map.removeLayer(base);sat.addTo(map);satLabels.addTo(map);}
+  else{map.removeLayer(sat);map.removeLayer(satLabels);base.addTo(map);}
+  bMap.classList.toggle("on",!s);bSat.classList.toggle("on",s);
+  applyTheme();
 }
 bMap.onclick=()=>setBase(false);bSat.onclick=()=>setBase(true);
 
@@ -184,7 +205,7 @@ function addLine(l){
   lineById[l.id]=l;
   const pts=l.s.map(s=>[S[s][1],S[s][0]]);
   l.s.forEach(s=>(linesAt[s]??=[]).includes(l.id)||linesAt[s].push(l.id));
-  l.casing=L.polyline(l.geo||pts,{pane:"lines",color:"#fff",weight:8,opacity:.9,interactive:false}).addTo(map);
+  l.casing=L.polyline(l.geo||pts,{pane:"lines",color:casingColor(),weight:8,opacity:.9,interactive:false}).addTo(map);
   l.layer=L.polyline(l.geo||pts,{pane:"lines",color:l.c,weight:l.op==="rod"?5:4,opacity:1,lineCap:"round",lineJoin:"round"}).addTo(map);
   l.layer.bindTooltip(l.id+" · "+l.n,{sticky:true,className:"tip",direction:"top",offset:[0,-8]});
   l.layer.on("mouseover",()=>!openState&&!filter&&highlight([l.id]));
@@ -194,7 +215,7 @@ function addLine(l){
 function addStation(name){
   if(stationMarkers[name])return;
   const [lon,lat]=S[name],maj=MAJOR.has(name);
-  const m=L.circleMarker([lat,lon],{pane:"stops",radius:maj?6:4,color:"#1d2326",weight:maj?2.2:1.6,fillColor:"#fff",fillOpacity:1}).addTo(map);
+  const m=L.circleMarker([lat,lon],{pane:"stops",radius:maj?6:4,weight:maj?2.2:1.6,fillOpacity:1,...stopStyle()}).addTo(map);
   m.bindTooltip(name,{direction:"top",offset:[0,-8],className:"tip"});
   m.on("click",e=>{L.DomEvent.stopPropagation(e);showStation(name)});
   stationMarkers[name]=m;
@@ -284,20 +305,21 @@ function legendHTML(){
   const names={rod:"Rodalies",fgc:"FGC",tmb:"Metro"};
   return `<div class="legend">${["rod","fgc","tmb"].filter(op=>grp(op).length).map(op=>`<h4>${names[op]}</h4><div class="row">${grp(op).map(l=>chip(l.id)).join("")}</div>`).join("")}</div>`;
 }
-let results=[],act=0;
+let results=[],act=0,quiet=false;
 function find(v){const n=norm(v).trim();if(!n)return[];
   return index.map(r=>{const h=norm(r.name);const i=h.indexOf(n);const ws=h.split(" ").some(w=>w.startsWith(n));return {r,score:i<0?-1:(i===0?3:ws?2:1)}}).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.r.name.length-b.r.name.length).map(x=>x.r);}
 function itemsHTML(list,limit){
   return list.slice(0,limit).map((r,i)=>`<div class="item ${i===act?"act":""}" data-i="${i}"><div><div class="nm">${r.t==="ln"?r.id:r.name}</div><div class="sub">${r.t==="ln"?lineById[r.id].n+" · "+r.sub:r.sub}</div></div><div class="chips">${(r.t==="ln"?[r.id]:linesAt[r.id]).slice(0,5).map(chip).join("")}</div></div>`).join("")||`<div class="item"><div class="sub">Cap resultat. Els autobusos locals arribaran més endavant.</div></div>`;
 }
 function renderPop(){
-  if(openState){pop.classList.remove("show");return;}
+  if(openState||quiet){pop.classList.remove("show");return;}
   const v=q.value.trim();
   pop.innerHTML=v?itemsHTML(results,5):legendHTML();
   pop.classList.add("show");
 }
 q.addEventListener("focus",renderPop);
-q.addEventListener("input",()=>{results=find(q.value);act=0;if(openState==="results"){renderResults();return}renderPop();});
+q.addEventListener("click",()=>{quiet=false;renderPop();});
+q.addEventListener("input",()=>{quiet=false;results=find(q.value);act=0;if(openState==="results"){renderResults();return}renderPop();});
 q.addEventListener("keydown",e=>{
   if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();act=Math.max(0,Math.min(results.length-1,act+(e.key==="ArrowDown"?1:-1)));renderPop();}
   else if(e.key==="Enter"){e.preventDefault();if(!q.value.trim())return;results=find(q.value);pop.classList.remove("show");
@@ -313,11 +335,11 @@ pop.addEventListener("mousedown",e=>{
 q.addEventListener("blur",()=>setTimeout(()=>pop.classList.remove("show"),120));
 function pick(r){if(!r)return;pop.classList.remove("show");r.t==="st"?showStation(r.id):showLine(r.id);}
 
-// ---------- FLOATING SIDEBAR ----------
+// ---------- RISING PANEL ----------
 const side=document.getElementById("sideBody");
 function open(state){openState=state;document.body.classList.add("open");pop.classList.remove("show");side.scrollTop=0;}
 function closeSide(){openState=null;document.body.classList.remove("open");highlight(filter?[filter]:null);}
-document.getElementById("close").onclick=closeSide;
+document.getElementById("close").onclick=e=>{e.preventDefault();closeSide();};
 function renderResults(){open("results");
   side.innerHTML=`<span class="pill">Cerca</span><h2>“${q.value.replace(/</g,"&lt;")}”</h2><div class="meta">${results.length} resultat${results.length===1?"":"s"}</div><h5>Resultats</h5><div id="resList"></div>`;
   const el=document.getElementById("resList");act=-1;el.innerHTML=itemsHTML(results,40);
@@ -341,6 +363,9 @@ function showLine(id){open("line");const l=lineById[id];q.value=id;highlight([id
 }
 
 addEventListener("keydown",e=>{if(e.key==="/"&&document.activeElement!==q){e.preventDefault();q.focus();}});
+
+// Auto-focus on load, without popping the legend open
+quiet=true;q.focus();
 </script>
 </body>
 </html>
