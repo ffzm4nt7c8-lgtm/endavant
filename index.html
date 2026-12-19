@@ -9,30 +9,23 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{
-  /* one grid, one radius, one timing */
-  --u:4px;                 /* grid unit */
-  --gap:12px;              /* distance to window edge (3u) */
-  --pad:16px;              /* inner padding (4u) */
-  --h:52px;                /* control height (13u) */
-  --r:26px;                /* = h/2, used everywhere */
-  --sideW:420px;
-  --dur:.4s; --fast:.2s;
-  --ease:cubic-bezier(.2,.8,.2,1);
+  --u:4px; --gap:12px; --pad:16px; --h:52px; --r:26px; --sideW:420px;
+  --dur:.4s; --fast:.2s; --ease:cubic-bezier(.2,.8,.2,1);
   --font:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif;
 
-  --bg:#dcdcda; --ink:#1d2326; --ink2:#5b6468; --ink3:#8d9598;
-  --glass:rgba(248,248,246,.62); --glassEdge:rgba(255,255,255,.7); --glassLine:rgba(0,0,0,.07);
-  --hover:rgba(0,0,0,.05); --soft:rgba(0,0,0,.06); --thumb:#1d2326; --thumbInk:#f4f4f2;
-  --shadow:0 1px 1px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.12);
+  --bg:#e4e4e2; --ink:#16191b; --ink2:#4a5256; --ink3:#7b8487;
+  /* Sonoma-dock style: almost solid, softly frosted */
+  --glass:rgba(246,246,244,.84); --glassEdge:rgba(255,255,255,.75); --glassLine:rgba(0,0,0,.08);
+  --hover:rgba(0,0,0,.05); --soft:rgba(0,0,0,.06); --thumb:#16191b; --thumbInk:#f4f4f2;
+  --shadow:0 1px 1px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.14);
 }
 @media (prefers-color-scheme:dark){
   :root{
-    --bg:#16181a; --ink:#ecedeb; --ink2:#a9b0b3; --ink3:#727a7d;
-    --glass:rgba(34,37,39,.58); --glassEdge:rgba(255,255,255,.12); --glassLine:rgba(255,255,255,.08);
-    --hover:rgba(255,255,255,.06); --soft:rgba(255,255,255,.08); --thumb:#ecedeb; --thumbInk:#1d2326;
+    --bg:#1b1d1f; --ink:#f0f1ef; --ink2:#b4babd; --ink3:#80888b;
+    --glass:rgba(38,41,43,.82); --glassEdge:rgba(255,255,255,.12); --glassLine:rgba(255,255,255,.09);
+    --hover:rgba(255,255,255,.06); --soft:rgba(255,255,255,.08); --thumb:#f0f1ef; --thumbInk:#16191b;
     --shadow:0 1px 1px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.5);
   }
-  .calm{filter:invert(1) hue-rotate(180deg) saturate(.3) brightness(.85) contrast(.9)!important}
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
@@ -40,26 +33,23 @@ button,input{font-family:var(--font)}
 #map{position:fixed;inset:0;background:var(--bg)}
 .leaflet-container{font-family:var(--font);background:var(--bg)}
 .leaflet-control-attribution{display:none}
-.calm{filter:saturate(.35) contrast(.95) brightness(1.03)}
-/* removes the hairline grid between map tiles */
-.leaflet-container img.leaflet-tile{width:256.6px!important;height:256.6px!important;mix-blend-mode:normal}
-.tip{background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(1.8);backdrop-filter:blur(20px) saturate(1.8);border:1px solid var(--glassEdge);border-radius:var(--r);box-shadow:var(--shadow);font:600 12.5px var(--font);color:var(--ink);padding:6px 12px}
+.leaflet-interactive:focus,.leaflet-container :focus{outline:none!important}
+.leaflet-container img.leaflet-tile{width:256.5px!important;height:256.5px!important}
+.tip{background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(1.6);backdrop-filter:blur(40px) saturate(1.6);border:1px solid var(--glassEdge);border-radius:var(--r);box-shadow:var(--shadow);font:600 12.5px var(--font);color:var(--ink);padding:6px 12px}
 .tip:before{display:none}
 
-/* shared glass material */
-.glass{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border:1px solid var(--glassEdge);box-shadow:var(--shadow),inset 0 1px 0 var(--glassEdge)}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(1.6);backdrop-filter:blur(40px) saturate(1.6);border:1px solid var(--glassEdge);box-shadow:var(--shadow),inset 0 1px 0 var(--glassEdge)}
 
-/* Map / satellite slider — bottom right */
-.toggle{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;height:var(--h);width:calc(var(--h)*2);border-radius:var(--r);padding:4px;display:flex;cursor:pointer;touch-action:none;user-select:none}
+/* Slider: two square cells, the thumb sits concentric in each */
+.toggle{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;height:var(--h);width:calc(var(--h)*2 - 2px);border-radius:var(--r);display:flex;cursor:pointer;touch-action:none;user-select:none}
 .toggle .thumb{position:absolute;top:4px;left:4px;width:calc(var(--h) - 10px);height:calc(var(--h) - 10px);border-radius:50%;background:var(--thumb);transition:transform var(--dur) var(--ease)}
 .toggle.dragging .thumb{transition:none}
-.toggle .opt{position:relative;flex:1;display:grid;place-items:center;color:var(--ink2);transition:color var(--dur) var(--ease)}
+.toggle .opt{position:relative;width:calc(var(--h) - 2px);height:100%;display:grid;place-items:center;color:var(--ink2);transition:color var(--dur) var(--ease)}
 .toggle .opt.on{color:var(--thumbInk)}
 
-/* Info — top right, demoted */
-.info{position:fixed;right:var(--gap);top:var(--gap);z-index:500;width:32px;height:32px;border-radius:50%;color:var(--ink3);cursor:pointer;display:grid;place-items:center;opacity:.85;transition:opacity var(--fast),color var(--fast)}
-.info:hover{opacity:1;color:var(--ink)}
-.about{position:fixed;right:var(--gap);top:calc(var(--gap) + 32px + var(--u)*2);z-index:1200;width:min(300px,calc(100vw - 2*var(--gap)));border-radius:var(--r);padding:calc(var(--pad) + 4px);font-size:13px;line-height:1.5;color:var(--ink2);
+.info{position:fixed;right:var(--gap);top:var(--gap);z-index:500;width:32px;height:32px;border-radius:50%;color:var(--ink3);cursor:pointer;display:grid;place-items:center;transition:color var(--fast)}
+.info:hover{color:var(--ink)}
+.about{position:fixed;right:var(--gap);top:calc(var(--gap) + 40px);z-index:1200;width:min(300px,calc(100vw - 2*var(--gap)));border-radius:var(--r);padding:calc(var(--pad) + 4px);font-size:13px;line-height:1.5;color:var(--ink2);
   opacity:0;visibility:hidden;transition:opacity var(--fast) var(--ease),visibility 0s var(--fast)}
 .about.show{opacity:1;visibility:visible;transition:opacity var(--fast) var(--ease)}
 .about h3{font-size:17px;color:var(--ink);letter-spacing:-.01em}
@@ -67,7 +57,6 @@ button,input{font-family:var(--font)}
 .about h5{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin:12px 0 4px}
 .about a{color:var(--ink)}
 
-/* One card: legend grows above the bar; panel grows below it as it rises */
 .dock{position:fixed;left:var(--gap);bottom:var(--gap);z-index:1000;width:min(380px,calc(100vw - 3*var(--gap) - var(--h)*2));transition:width var(--dur) var(--ease)}
 body.open .dock{width:min(var(--sideW),calc(100vw - 2*var(--gap)))}
 .card{border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
@@ -93,7 +82,7 @@ body.open .side{opacity:1}
 .legend .row{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
 .chip{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:24px;padding:0 8px;border-radius:12px;font-size:11.5px;font-weight:700;color:#fff;border:0;cursor:pointer;letter-spacing:.02em;transition:transform var(--fast) var(--ease)}
 .chip:hover{transform:translateY(-1px)}
-.chip.light{color:#1d2326}
+.chip.light{color:#16191b}
 .item{display:flex;align-items:center;gap:12px;padding:12px var(--pad);cursor:pointer;border-radius:calc(var(--r) - 8px);margin:0 4px}
 .item.act,.item:hover{background:var(--hover)}
 .pop .item:first-child{margin-top:4px}.pop .item:last-child{margin-bottom:4px}
@@ -151,7 +140,7 @@ body.open .side{opacity:1}
   <h5>Dades</h5>
   <div>Rodalies de Catalunya · FGC · TMB (Transports Metropolitans de Barcelona)</div>
   <h5>Mapa i traçats</h5>
-  <div>© <a href="https://www.openstreetmap.org/copyright" target="_blank">col·laboradors d'OpenStreetMap</a><br>Satèl·lit i noms: © Esri, Maxar, Earthstar Geographics</div>
+  <div>Mapa, satèl·lit i noms: © Esri, Maxar, Earthstar Geographics, HERE, Garmin<br>Traçats: © <a href="https://www.openstreetmap.org/copyright" target="_blank">col·laboradors d'OpenStreetMap</a></div>
 </div>
 
 <div class="dock">
@@ -209,44 +198,50 @@ const isMobile=()=>innerWidth<=700;
 // ---------- THEME ----------
 const darkMQ=matchMedia("(prefers-color-scheme: dark)");
 let isSat=false;
-const casingColor=()=>isSat?"#111":(darkMQ.matches?"#16181a":"#fff");
-const stopStyle=()=>darkMQ.matches?{color:"#0e1011",fillColor:"#ecedeb"}:{color:"#1d2326",fillColor:"#fff"};
-function applyTheme(){
-  Object.values(lineById).forEach(l=>l.casing&&l.casing.setStyle({color:casingColor()}));
-  Object.values(stationMarkers).forEach(m=>m.setStyle(stopStyle()));
-}
-darkMQ.addEventListener("change",applyTheme);
+const casingColor=()=>isSat?"#111":(darkMQ.matches?"#1b1d1f":"#fff");
+const stopStyle=()=>darkMQ.matches?{color:"#0e1011",fillColor:"#f0f1ef"}:{color:"#16191b",fillColor:"#fff"};
 
-// ---------- MAP (smooth trackpad zoom) ----------
+// ---------- MAP ----------
 const CAT_BOUNDS=[[40.5,0.15],[42.9,3.35]];
 const map=L.map("map",{zoomControl:false,attributionControl:false,minZoom:7,maxZoom:18,
   maxBounds:[[39.8,-0.6],[43.5,4.2]],maxBoundsViscosity:.8,
-  zoomSnap:0,zoomDelta:.5,wheelPxPerZoomLevel:110,wheelDebounceTime:8});
+  zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:45,wheelDebounceTime:20});
 map.fitBounds(CAT_BOUNDS,{padding:[30,30]});
-const labelsPane=map.createPane("labels");labelsPane.style.zIndex=405;labelsPane.style.pointerEvents="none";
 const linesPane=map.createPane("lines");linesPane.style.zIndex=410;
+const labelsPane=map.createPane("labels");labelsPane.style.zIndex=415;labelsPane.style.pointerEvents="none";
 const stopsPane=map.createPane("stops");stopsPane.style.zIndex=420;
-const base=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,className:"calm",keepBuffer:4}).addTo(map);
-const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:4});
-const satLabels=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,pane:"labels"});
-function setBase(s){
-  if(s===isSat){positionThumb();return;}
-  isSat=s;
-  if(s){map.removeLayer(base);sat.addTo(map);satLabels.addTo(map);}
-  else{map.removeLayer(sat);map.removeLayer(satLabels);base.addTo(map);}
-  positionThumb();applyTheme();
-}
 
-// ---------- SLIDER (click or drag) ----------
+// Base maps, with place names on a separate layer above the lines
+const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/";
+const T=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:6,updateWhenZooming:false,...o});
+const layers={
+  light:[T("Canvas/World_Light_Gray_Base",{maxNativeZoom:16,detectRetina:true}),T("Canvas/World_Light_Gray_Reference",{maxNativeZoom:16,pane:"labels"})],
+  dark:[T("Canvas/World_Dark_Gray_Base",{maxNativeZoom:16,detectRetina:true}),T("Canvas/World_Dark_Gray_Reference",{maxNativeZoom:16,pane:"labels"})],
+  sat:[T("World_Imagery",{maxNativeZoom:19}),T("Reference/World_Boundaries_and_Places",{pane:"labels"})]
+};
+let current=null;
+function refreshBase(){
+  const want=isSat?"sat":(darkMQ.matches?"dark":"light");
+  if(want===current)return;
+  if(current)layers[current].forEach(l=>map.removeLayer(l));
+  layers[want].forEach(l=>l.addTo(map));current=want;
+  Object.values(lineById).forEach(l=>l.casing&&l.casing.setStyle({color:casingColor()}));
+  Object.values(stationMarkers).forEach(m=>m.setStyle(stopStyle()));
+}
+darkMQ.addEventListener("change",refreshBase);
+refreshBase();
+function setBase(s){isSat=s;positionThumb();refreshBase();}
+
+// ---------- SLIDER ----------
 const tg=document.getElementById("toggle"),thumb=document.getElementById("thumb");
-const travel=()=>tg.clientWidth-thumb.offsetWidth-8;
+const travel=()=>oMap.offsetWidth;
 function positionThumb(){
   thumb.style.transform=`translateX(${isSat?travel():0}px)`;
   oMap.classList.toggle("on",!isSat);oSat.classList.toggle("on",isSat);
   tg.setAttribute("aria-checked",isSat);
 }
 let drag=null;
-tg.addEventListener("pointerdown",e=>{drag={x:e.clientX,start:isSat?travel():0,moved:false};tg.setPointerCapture(e.pointerId);});
+tg.addEventListener("pointerdown",e=>{drag={x:e.clientX,start:isSat?travel():0,moved:false,cur:0};tg.setPointerCapture(e.pointerId);});
 tg.addEventListener("pointermove",e=>{
   if(!drag)return;const dx=e.clientX-drag.x;
   if(Math.abs(dx)>3){drag.moved=true;tg.classList.add("dragging");}
@@ -254,8 +249,7 @@ tg.addEventListener("pointermove",e=>{
 });
 tg.addEventListener("pointerup",()=>{
   if(!drag)return;tg.classList.remove("dragging");
-  if(drag.moved)setBase(drag.cur>travel()/2);else setBase(!isSat);
-  drag=null;
+  setBase(drag.moved?drag.cur>travel()/2:!isSat);drag=null;
 });
 positionThumb();
 
@@ -302,35 +296,27 @@ async function loadMetro(){
 }
 loadMetro();
 
-// ---------- REAL RAIL TRACKS (OpenStreetMap), one line per request ----------
+// ---------- REAL RAIL TRACKS via the relay ----------
 const inCat=p=>Array.isArray(p)&&isFinite(p[0])&&isFinite(p[1])&&p[0]>40.3&&p[0]<43.2&&p[1]>-0.3&&p[1]<3.6;
-const OVERPASS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
 async function fetchTrack(ref){
   const query=`[out:json][timeout:60];rel[type=route][route~"^(train|light_rail|railway)$"]["ref"="${ref}"](40.5,0.15,42.9,3.35);out geom;`;
-  for(const url of OVERPASS){
-    try{
-      const r=await fetch(url,{method:"POST",body:new URLSearchParams({data:query})});
-      if(!r.ok){console.warn("Traçat",ref,url,"HTTP",r.status);continue;}
-      const j=await r.json();
-      if(j.remark)console.warn("Traçat",ref,j.remark);
-      const ways={};
-      (j.elements||[]).forEach(rel=>(rel.members||[]).forEach(m=>{
-        if(m.type!=="way"||!Array.isArray(m.geometry)||/platform|stop/.test(m.role||""))return;
-        const w=m.geometry.filter(p=>p&&p.lat!=null).map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)]);
-        if(w.length>1&&w.every(inCat))ways[m.ref]=w;
-      }));
-      const out=Object.values(ways);
-      if(out.length)return out;
-    }catch(e){console.warn("Traçat",ref,url,e);}
-  }
-  return null;
+  try{
+    const r=await fetch(WORKER+"/osm?data="+encodeURIComponent(query));
+    if(!r.ok){console.warn("Traçat",ref,"HTTP",r.status);return null;}
+    const j=await r.json();const ways={};
+    (j.elements||[]).forEach(rel=>(rel.members||[]).forEach(m=>{
+      if(m.type!=="way"||!Array.isArray(m.geometry)||/platform|stop/.test(m.role||""))return;
+      const w=m.geometry.filter(p=>p&&p.lat!=null).map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)]);
+      if(w.length>1&&w.every(inCat))ways[m.ref]=w;
+    }));
+    const out=Object.values(ways);return out.length?out:null;
+  }catch(e){console.warn("Traçat",ref,e);return null;}
 }
 function applyTrack(ref,ways){
   const l=lineById[ref];if(!l||!ways||!ways.length)return;
   l.layer.setLatLngs(ways);l.casing.setLatLngs(ways);l.geo=ways;
 }
 async function loadTracks(){
-  ["endevant-tracks-v1","endevant-tracks-v2"].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
   const refs=L_.filter(l=>!["MON","NUR"].includes(l.id)).map(l=>l.id);
   const todo=[];
   refs.forEach(ref=>{
@@ -343,7 +329,7 @@ async function loadTracks(){
     if(w){applyTrack(ref,w);ok++;try{localStorage.setItem("endevant-track-"+ref,JSON.stringify({t:Date.now(),w}))}catch(e){}}
     else console.warn("Traçat",ref,"no trobat — es manté recte");}};
   await Promise.all([worker(),worker()]);
-  console.info("Traçats carregats:",ok);
+  console.info("Traçats nous carregats:",ok);
 }
 loadTracks();
 
@@ -367,7 +353,7 @@ function padTL(){return openState&&!isMobile()?[Math.min(420,innerWidth)+48,64]:
 function padBR(){return openState&&isMobile()?[32,innerHeight*.38+48]:[40,80];}
 function fitLine(id){map.flyToBounds(lineById[id].layer.getBounds(),{paddingTopLeft:padTL(),paddingBottomRight:padBR(),maxZoom:13,duration:.8});}
 
-// ---------- SEARCH + LEGEND (inside the bar) ----------
+// ---------- SEARCH + LEGEND ----------
 const q=document.getElementById("q"),pop=document.getElementById("pop"),popWrap=document.getElementById("popWrap");
 const chip=id=>{const l=lineById[id];return `<button class="chip ${l.light?"light":""}" data-line="${id}" style="background:${l.c}">${id}</button>`};
 const norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9 ]/g," ");
