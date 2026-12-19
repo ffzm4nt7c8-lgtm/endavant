@@ -9,58 +9,69 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{
-  --u:4px; --gap:12px; --pad:16px; --h:52px; --r:26px; --sideW:420px;
+  /* Golden scale: base 16px, each step × φ (1.618) */
+  --s-2:6px;   /* 16/φ² */
+  --s-1:10px;  /* 16/φ  */
+  --s0:16px;   /* base  */
+  --s1:26px;   /* 16·φ  */
+  --s2:42px;   /* 16·φ² */
+  --s4:110px;  /* 16·φ⁴ */
+
+  --gap:var(--s-1); --pad:var(--s0); --h:var(--s2); --r:calc(var(--h)/2);
+  --sideW:416px; --dockW:380px;
   --top:calc(var(--gap) + env(safe-area-inset-top,0px));
   --tile:256.5px;
-  --dur:.4s; --fast:.2s; --ease:cubic-bezier(.2,.8,.2,1);
+  --fast:.25s; --dur:.4s; --ease:cubic-bezier(.2,.8,.2,1);   /* 0.25 · φ ≈ 0.4 */
   --font:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",Roboto,Ubuntu,"Helvetica Neue",Arial,sans-serif;
 
   --bg:#e4e4e2; --ink:#16191b; --ink2:#4a5256; --ink3:#7b8487;
   --glass:rgba(246,246,244,.84); --glassEdge:rgba(255,255,255,.75); --glassLine:rgba(0,0,0,.08);
-  --hover:rgba(0,0,0,.05); --soft:rgba(0,0,0,.06); --thumb:#16191b; --thumbInk:#f4f4f2;
+  --hover:rgba(0,0,0,.05); --soft:rgba(0,0,0,.06);
+  --knob:#fff; --knobShadow:0 1px 2px rgba(0,0,0,.12),0 2px 8px rgba(0,0,0,.08);
   --shadow:0 1px 1px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.14);
 }
-/* macOS full screen: the menu bar slides over the top edge */
 html.fs{--top:calc(var(--gap) + 28px)}
 @media (prefers-color-scheme:dark){
   :root{
     --bg:#1b1d1f; --ink:#f0f1ef; --ink2:#b4babd; --ink3:#80888b;
     --glass:rgba(38,41,43,.82); --glassEdge:rgba(255,255,255,.12); --glassLine:rgba(255,255,255,.09);
-    --hover:rgba(255,255,255,.06); --soft:rgba(255,255,255,.08); --thumb:#f0f1ef; --thumbInk:#16191b;
+    --hover:rgba(255,255,255,.06); --soft:rgba(255,255,255,.08);
+    --knob:#4a4f52; --knobShadow:0 1px 2px rgba(0,0,0,.4);
     --shadow:0 1px 1px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.5);
   }
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
+html,body{height:100%;overflow:hidden;background:var(--bg);font-family:var(--font);color:var(--ink);-webkit-font-smoothing:antialiased;font-size:var(--s0)}
 button,input{font-family:var(--font)}
 #map{position:fixed;inset:0;background:var(--bg)}
 .leaflet-container{font-family:var(--font);background:var(--bg)}
 .leaflet-control-attribution{display:none}
 .leaflet-interactive:focus,.leaflet-container :focus{outline:none!important}
-/* hides seams between tiles; size follows the real tile size */
-.leaflet-container img.leaflet-tile{width:var(--tile)!important;height:var(--tile)!important}
-.tip{background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(1.6);backdrop-filter:blur(40px) saturate(1.6);border:1px solid var(--glassEdge);border-radius:var(--r);box-shadow:var(--shadow);font:600 12.5px var(--font);color:var(--ink);padding:6px 12px}
+.leaflet-container img.leaflet-tile.rt{width:var(--tile)!important;height:var(--tile)!important}
+.leaflet-container img.leaflet-tile.lb{width:256.5px!important;height:256.5px!important}
+.tip{background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(1.6);backdrop-filter:blur(40px) saturate(1.6);border:1px solid var(--glassEdge);border-radius:var(--r);box-shadow:var(--shadow);font:600 13px var(--font);color:var(--ink);padding:var(--s-2) var(--s-1)}
 .tip:before{display:none}
 
 .glass{background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(1.6);backdrop-filter:blur(40px) saturate(1.6);border:1px solid var(--glassEdge);box-shadow:var(--shadow),inset 0 1px 0 var(--glassEdge)}
 
-.toggle{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;height:var(--h);width:calc(var(--h)*2 - 2px);border-radius:var(--r);display:flex;cursor:pointer;touch-action:none;user-select:none}
-.toggle .thumb{position:absolute;top:4px;left:4px;width:calc(var(--h) - 10px);height:calc(var(--h) - 10px);border-radius:50%;background:var(--thumb);transition:transform var(--dur) var(--ease)}
+/* Toggle: lighter knob, concentric */
+.toggle{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;height:var(--h);width:calc(var(--h)*2);border-radius:var(--r);display:flex;cursor:pointer;touch-action:none;user-select:none}
+.toggle .thumb{position:absolute;top:3px;left:3px;width:calc(var(--h) - 8px);height:calc(var(--h) - 8px);border-radius:50%;background:var(--knob);box-shadow:var(--knobShadow);transition:transform var(--dur) var(--ease)}
 .toggle.dragging .thumb{transition:none}
-.toggle .opt{position:relative;width:calc(var(--h) - 2px);height:100%;display:grid;place-items:center;color:var(--ink2);transition:color var(--dur) var(--ease)}
-.toggle .opt.on{color:var(--thumbInk)}
+.toggle .opt{position:relative;width:calc(var(--h) - 1px);height:100%;display:grid;place-items:center;color:var(--ink3);transition:color var(--dur) var(--ease)}
+.toggle .opt.on{color:var(--ink)}
 
-.info{position:fixed;right:var(--gap);top:var(--top);z-index:500;width:32px;height:32px;border-radius:50%;color:var(--ink3);cursor:pointer;display:grid;place-items:center;transition:color var(--fast),top var(--dur) var(--ease)}
+.info{position:fixed;right:var(--gap);top:var(--top);z-index:500;width:var(--s1);height:var(--s1);border-radius:50%;color:var(--ink3);cursor:pointer;display:grid;place-items:center;transition:color var(--fast),top var(--dur) var(--ease)}
 .info:hover{color:var(--ink)}
-.about{position:fixed;right:var(--gap);top:calc(var(--top) + 40px);z-index:1200;width:min(300px,calc(100vw - 2*var(--gap)));max-height:calc(100dvh - var(--top) - 40px - var(--gap)*2 - var(--h));overflow:auto;border-radius:var(--r);padding:calc(var(--pad) + 4px);font-size:13px;line-height:1.5;color:var(--ink2);
+.about{position:fixed;right:var(--gap);top:calc(var(--top) + var(--s1) + var(--s-2));z-index:1200;width:min(300px,calc(100vw - 2*var(--gap)));max-height:calc(100dvh - var(--top) - var(--s1) - var(--gap)*3 - var(--h));overflow:auto;border-radius:var(--s1);padding:var(--s1);font-size:13px;line-height:1.618;color:var(--ink2);
   opacity:0;visibility:hidden;transition:opacity var(--fast) var(--ease),visibility 0s var(--fast),top var(--dur) var(--ease)}
 .about.show{opacity:1;visibility:visible;transition:opacity var(--fast) var(--ease),top var(--dur) var(--ease)}
-.about h3{font-size:17px;color:var(--ink);letter-spacing:-.01em}
-.about .tag{display:inline-block;margin:8px 0 4px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:var(--r);background:var(--soft)}
-.about h5{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin:12px 0 4px}
+.about h3{font-size:var(--s0);color:var(--ink);letter-spacing:-.01em}
+.about .tag{display:inline-block;margin:var(--s-2) 0 0;font-size:var(--s-1);font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px var(--s-1);border-radius:var(--r);background:var(--soft)}
+.about h5{font-size:var(--s-1);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin:var(--s0) 0 var(--s-2)}
 .about a{color:var(--ink)}
 
-.dock{position:fixed;left:var(--gap);bottom:var(--gap);z-index:1000;width:min(380px,calc(100vw - 3*var(--gap) - var(--h)*2));transition:width var(--dur) var(--ease)}
+.dock{position:fixed;left:var(--gap);bottom:var(--gap);z-index:1000;width:min(var(--dockW),calc(100vw - 3*var(--gap) - var(--h)*2));transition:width var(--dur) var(--ease)}
 body.open .dock{width:min(var(--sideW),calc(100vw - 2*var(--gap)))}
 .card{border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
 .popWrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur) var(--ease)}
@@ -68,60 +79,57 @@ body.open .dock{width:min(var(--sideW),calc(100vw - 2*var(--gap)))}
 .pop{min-height:0;overflow:hidden;opacity:0;transition:opacity var(--fast) var(--ease)}
 .popWrap.show .pop{opacity:1}
 .popInner{border-bottom:1px solid var(--glassLine)}
-.search{flex:none;display:flex;align-items:center;gap:12px;height:var(--h);padding:0 6px 0 calc(var(--pad) + 2px)}
-.search input{flex:1;min-width:0;border:0;outline:0;background:none;font:500 16px var(--font);color:var(--ink)}
+.search{flex:none;display:flex;align-items:center;gap:var(--s-1);height:var(--h);padding:0 3px 0 var(--s0)}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;font:500 var(--s0) var(--font);color:var(--ink)}
 .search input::placeholder{color:var(--ink3)}
-.search input::-webkit-search-cancel-button{display:none}
 
-/* magnifier <-> loading ring, same spot */
-.lead{flex:none;position:relative;width:18px;height:18px;color:var(--ink3)}
+.lead{flex:none;position:relative;width:var(--s0);height:var(--s0);color:var(--ink3)}
 .lead svg,.lead .spin{position:absolute;inset:0;transition:opacity var(--fast) var(--ease)}
 .lead .spin{opacity:0;border-radius:50%;border:2px solid var(--soft);border-top-color:var(--ink2);animation:rot .8s linear infinite}
 body.loading .lead .spin{opacity:1}
 body.loading .lead svg{opacity:0}
 @keyframes rot{to{transform:rotate(360deg)}}
 
-/* one discreet button: clears the text, or closes the panel */
-.close{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:transparent;cursor:pointer;color:var(--ink3);display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity var(--fast) var(--ease),background var(--fast) var(--ease),color var(--fast)}
+.close{flex:none;width:calc(var(--h) - 6px);height:calc(var(--h) - 6px);border-radius:50%;border:0;background:transparent;cursor:pointer;color:var(--ink3);display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity var(--fast) var(--ease),background var(--fast) var(--ease),color var(--fast)}
 body.hasText .close{opacity:1;pointer-events:auto}
 body.open .close{opacity:1;pointer-events:auto;background:var(--soft);color:var(--ink2)}
 .close:hover{color:var(--ink)}
 
 .sideWrap{height:0;overflow:hidden;border-top:1px solid transparent;transition:height var(--dur) var(--ease),border-color var(--dur)}
 body.open .sideWrap{height:calc(100dvh - var(--gap) - var(--top) - var(--h) - 2px);border-top-color:var(--glassLine)}
-.side{height:100%;overflow:auto;padding:var(--pad) calc(var(--pad) + 4px) calc(var(--pad)*2);opacity:0;transition:opacity var(--dur) var(--ease)}
+.side{height:100%;overflow:auto;padding:var(--s1) var(--s1) var(--s2);opacity:0;transition:opacity var(--dur) var(--ease)}
 body.open .side{opacity:1}
 
-.legend{padding:var(--pad) var(--pad) calc(var(--pad) - 8px)}
-.legend h4{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:0 4px 8px}
-.legend .row{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
-.chip{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:24px;padding:0 8px;border-radius:12px;font-size:11.5px;font-weight:700;color:#fff;border:0;cursor:pointer;letter-spacing:.02em;transition:transform var(--fast) var(--ease)}
+.legend{padding:var(--s0) var(--s0) var(--s-1)}
+.legend h4{font-size:var(--s-1);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:0 var(--s-2) var(--s-2)}
+.legend .row{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-bottom:var(--s-1)}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:var(--s1);height:var(--s1);padding:0 var(--s-2);border-radius:calc(var(--s1)/2);font-size:12px;font-weight:700;color:#fff;border:0;cursor:pointer;letter-spacing:.02em;transition:transform var(--fast) var(--ease)}
 .chip:hover{transform:translateY(-1px)}
 .chip.light{color:#16191b}
-.item{display:flex;align-items:center;gap:12px;padding:12px var(--pad);cursor:pointer;border-radius:calc(var(--r) - 8px);margin:0 4px}
+.item{display:flex;align-items:center;gap:var(--s-1);padding:var(--s-1) var(--s0);cursor:pointer;border-radius:var(--s0);margin:0 var(--s-2)}
 .item.act,.item:hover{background:var(--hover)}
-.pop .item:first-child{margin-top:4px}.pop .item:last-child{margin-bottom:4px}
-.item .nm{font-size:14.5px;font-weight:600}
+.pop .item:first-child{margin-top:var(--s-2)}.pop .item:last-child{margin-bottom:var(--s-2)}
+.item .nm{font-size:15px;font-weight:600}
 .item .sub{font-size:12px;color:var(--ink3)}
 .item .chips{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
-.item .chips .chip{min-width:24px;height:20px;font-size:10px;padding:0 6px;cursor:default}
-.side .item{margin:0 -8px}
+.item .chips .chip{min-width:22px;height:20px;font-size:10px;padding:0 5px;cursor:default}
+.side .item{margin:0 calc(var(--s-1) * -1)}
 
-.side h2{font-size:28px;line-height:1.1;letter-spacing:-.02em;font-weight:700}
-.side .meta{font-size:13px;color:var(--ink2);margin-top:8px}
-.side h5{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:28px 0 12px}
-.lineRow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--glassLine);cursor:pointer}
+.side h2{font-size:var(--s1);line-height:1.2;letter-spacing:-.02em;font-weight:700}
+.side .meta{font-size:13px;color:var(--ink2);margin-top:var(--s-2)}
+.side h5{font-size:var(--s-1);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:var(--s1) 0 var(--s-1)}
+.lineRow{display:flex;align-items:center;gap:var(--s-1);padding:var(--s-1) 0;border-top:1px solid var(--glassLine);cursor:pointer}
 .lineRow:hover .t{text-decoration:underline}
 .lineRow .t{font-size:14px;font-weight:600}
 .lineRow .o{font-size:12px;color:var(--ink3)}
-.live{border:1.5px dashed var(--glassLine);border-radius:calc(var(--r) - 8px);padding:var(--pad);font-size:13px;color:var(--ink2);line-height:1.5}
+.live{border:1.5px dashed var(--glassLine);border-radius:var(--s0);padding:var(--s0);font-size:13px;color:var(--ink2);line-height:1.618}
 .live b{color:var(--ink)}
-.pill{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:var(--r);background:var(--soft);color:var(--ink2);margin-bottom:8px}
-.stopList{list-style:none;position:relative;padding-left:24px}
-.stopList li{position:relative;padding:8px 0;font-size:14px;cursor:pointer}
+.pill{display:inline-block;font-size:var(--s-1);font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px var(--s-1);border-radius:var(--r);background:var(--soft);color:var(--ink2);margin-bottom:var(--s-2)}
+.stopList{list-style:none;position:relative;padding-left:var(--s1)}
+.stopList li{position:relative;padding:var(--s-2) 0;font-size:14px;cursor:pointer}
 .stopList li:hover{text-decoration:underline}
-.stopList:before{content:"";position:absolute;left:6px;top:16px;bottom:16px;width:3px;border-radius:3px;background:var(--c)}
-.stopList li:before{content:"";position:absolute;left:-22px;top:13px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:2px solid var(--c)}
+.stopList:before{content:"";position:absolute;left:6px;top:14px;bottom:14px;width:3px;border-radius:3px;background:var(--c)}
+.stopList li:before{content:"";position:absolute;left:-24px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--c)}
 
 @media (max-width:700px){
   .dock{width:calc(100vw - 2*var(--gap))}
@@ -129,7 +137,6 @@ body.open .side{opacity:1}
   body.open .toggle{opacity:0;pointer-events:none}
   body.open .sideWrap{height:calc(38dvh - var(--h))}
   .side h2{font-size:22px}
-  .side h5{margin-top:20px}
 }
 </style>
 </head>
@@ -139,15 +146,15 @@ body.open .side{opacity:1}
 <div class="toggle glass" id="toggle" role="switch" aria-label="Mapa / Satèl·lit" aria-checked="false">
   <div class="thumb" id="thumb"></div>
   <div class="opt on" id="oMap" title="Mapa">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
   </div>
   <div class="opt" id="oSat" title="Satèl·lit">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m13 7 4 4-6 6-4-4z"/><path d="m15 5 2-2 4 4-2 2M9 19l-2 2-4-4 2-2"/><path d="M15 15a4 4 0 0 1-4 4M18 15a7 7 0 0 1-7 7"/></svg>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 7 4 4-6 6-4-4z"/><path d="m15 5 2-2 4 4-2 2M9 19l-2 2-4-4 2-2"/><path d="M15 15a4 4 0 0 1-4 4M18 15a7 7 0 0 1-7 7"/></svg>
   </div>
 </div>
 
 <button class="info glass" id="infoBtn" aria-label="Quant a">
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 11v7"/><circle cx="12" cy="6.5" r=".8" fill="currentColor"/></svg>
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 11v7"/><circle cx="12" cy="6.5" r=".8" fill="currentColor"/></svg>
 </button>
 <div class="about glass" id="about">
   <h3>Endevant</h3>
@@ -163,12 +170,12 @@ body.open .side{opacity:1}
     <div class="popWrap" id="popWrap"><div class="pop"><div class="popInner" id="pop"></div></div></div>
     <label class="search">
       <span class="lead" title="Carregant…">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <span class="spin"></span>
       </span>
       <input id="q" type="text" placeholder="Estació, línia o població" autocomplete="off" spellcheck="false">
       <button class="close" id="close" aria-label="Esborra" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </label>
     <div class="sideWrap"><div class="side" id="sideBody"></div></div>
@@ -198,7 +205,7 @@ const L_=[
 {id:"R3",op:"rod",c:"#d9473a",n:"Barcelona – Vic – Puigcerdà",s:["Plaça de Catalunya","Arc de Triomf","Sant Andreu Comtal","Montcada i Reixac","Granollers-Canovelles","La Garriga","Vic","Ripoll","Ribes de Freser","Puigcerdà"]},
 {id:"R4",op:"rod",c:"#e9a400",light:1,n:"Sant Vicenç de Calders – Manresa",s:["Sant Vicenç de Calders","Vilafranca del Penedès","Martorell","Molins de Rei","Barcelona-Sants","Plaça de Catalunya","Sant Andreu Comtal","Montcada i Reixac","Sabadell Centre","Terrassa","Manresa"]},
 {id:"R11",op:"rod",c:"#1f5fa8",n:"Barcelona – Girona – Portbou",s:["Barcelona-Sants","Passeig de Gràcia","El Clot-Aragó","Granollers Centre","Sant Celoni","Maçanet-Massanes","Girona","Figueres","Portbou"]},
-{id:"R12",op:"rod",c:"#e3c400",light:1,n:"Manresa – Cervera – Lleida",alias:["R12","Ca6","CA6"],s:["Manresa","Cervera","Tàrrega","Lleida Pirineus"]},
+{id:"R12",op:"rod",c:"#e3c400",light:1,n:"Manresa – Cervera – Lleida",alias:["R12"],nameRe:"R12([^0-9]|$)",s:["Manresa","Cervera","Tàrrega","Lleida Pirineus"]},
 {id:"R13",op:"rod",c:"#d04f9a",n:"Barcelona – Valls – Lleida",s:["Sant Vicenç de Calders","Valls","Montblanc","Lleida Pirineus"]},
 {id:"R14",op:"rod",c:"#6e54a3",n:"Barcelona – Tarragona – Reus – Lleida",s:["Sant Vicenç de Calders","Tarragona","Reus","Montblanc","Lleida Pirineus"]},
 {id:"R15",op:"rod",c:"#9a7d55",n:"Barcelona – Reus – Riba-roja",s:["Reus","Móra la Nova","Riba-roja d'Ebre"]},
@@ -208,18 +215,18 @@ const L_=[
 {id:"R5",op:"fgc",c:"#3aa6b9",n:"Barcelona – Manresa",s:["Plaça d'Espanya","Martorell Enllaç","Monistrol de Montserrat","Manresa Baixador"]},
 {id:"R6",op:"fgc",c:"#8c9aa0",n:"Barcelona – Igualada",s:["Martorell Enllaç","Igualada"]},
 {id:"RL2",op:"fgc",c:"#2f8f7a",n:"Lleida – La Pobla de Segur",s:["Lleida Pirineus","Balaguer","Tremp","La Pobla de Segur"]},
-{id:"MON",op:"fgc",c:"#4a6b8a",n:"Cremallera de Montserrat",s:["Monistrol de Montserrat","Montserrat"]},
-{id:"NUR",op:"fgc",c:"#4a6b8a",n:"Cremallera de Núria",s:["Ribes de Freser","Núria"]},
+{id:"MON",op:"fgc",c:"#4a6b8a",n:"Cremallera de Montserrat",alias:["MON"],nameRe:"Cremallera de Montserrat",s:["Monistrol de Montserrat","Montserrat"]},
+{id:"NUR",op:"fgc",c:"#4a6b8a",n:"Cremallera de Núria",alias:["NUR"],nameRe:"Cremallera de N(ú|u)ria",s:["Ribes de Freser","Núria"]},
 ];
 const lineById={}, linesAt={}, stationMarkers={};
 const MAJOR=new Set(["Barcelona-Sants","Plaça de Catalunya","Girona","Lleida Pirineus","Tarragona","Reus","Manresa","Vic","Figueres","Tortosa","Granollers Centre","Puigcerdà","Sant Vicenç de Calders","Mataró"]);
 const isMobile=()=>innerWidth<=700;
 
-// ---------- LOADING INDICATOR ----------
+// ---------- LOADING ----------
 let pending=0;
-const busy=d=>{pending+=d;document.body.classList.toggle("loading",pending>0);};
+const busy=d=>{pending=Math.max(0,pending+d);document.body.classList.toggle("loading",pending>0);};
 
-// ---------- FULL SCREEN (macOS menu bar overlay) ----------
+// ---------- FULL SCREEN ----------
 const checkFS=()=>document.documentElement.classList.toggle("fs",
   !!document.fullscreenElement||(Math.abs(outerHeight-screen.height)<2&&Math.abs(outerWidth-screen.width)<2));
 addEventListener("resize",checkFS);document.addEventListener("fullscreenchange",checkFS);checkFS();
@@ -230,25 +237,26 @@ let isSat=false;
 const casingColor=()=>isSat?"#111":(darkMQ.matches?"#1b1d1f":"#fff");
 const stopStyle=()=>darkMQ.matches?{color:"#0e1011",fillColor:"#f0f1ef"}:{color:"#16191b",fillColor:"#fff"};
 
-// ---------- MAP ----------
+// ---------- MAP (finer, faster wheel zoom) ----------
 const CAT_BOUNDS=[[40.5,0.15],[42.9,3.35]];
 const map=L.map("map",{zoomControl:false,attributionControl:false,minZoom:7,maxZoom:18,
   maxBounds:[[39.8,-0.6],[43.5,4.2]],maxBoundsViscosity:.8,
-  zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:45,wheelDebounceTime:20});
+  zoomSnap:.1,zoomDelta:.5,wheelPxPerZoomLevel:60,wheelDebounceTime:10,zoomAnimationThreshold:6});
 map.fitBounds(CAT_BOUNDS,{padding:[30,30]});
 const linesPane=map.createPane("lines");linesPane.style.zIndex=410;
 const labelsPane=map.createPane("labels");labelsPane.style.zIndex=415;labelsPane.style.pointerEvents="none";
 const stopsPane=map.createPane("stops");stopsPane.style.zIndex=420;
 
-// High-res on Retina: tiles are drawn at half size, so the seam fix must match
 const RETINA=L.Browser.retina;
 document.documentElement.style.setProperty("--tile",(RETINA?128:256)+.5+"px");
 const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/";
-const T=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:6,updateWhenZooming:false,detectRetina:true,...o});
+// base: high-res on Retina. labels: normal size (not halved), so names stay readable
+const B=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:6,updateWhenZooming:false,detectRetina:true,className:"rt",...o});
+const N=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:6,updateWhenZooming:false,pane:"labels",className:"lb",...o});
 const layers={
-  light:[T("Canvas/World_Light_Gray_Base",{maxNativeZoom:16}),T("Canvas/World_Light_Gray_Reference",{maxNativeZoom:16,pane:"labels"})],
-  dark:[T("Canvas/World_Dark_Gray_Base",{maxNativeZoom:16}),T("Canvas/World_Dark_Gray_Reference",{maxNativeZoom:16,pane:"labels"})],
-  sat:[T("World_Imagery",{maxNativeZoom:19}),T("Reference/World_Boundaries_and_Places",{maxNativeZoom:19,pane:"labels"})]
+  light:[B("Canvas/World_Light_Gray_Base",{maxNativeZoom:16}),N("Canvas/World_Light_Gray_Reference",{maxNativeZoom:16})],
+  dark:[B("Canvas/World_Dark_Gray_Base",{maxNativeZoom:16}),N("Canvas/World_Dark_Gray_Reference",{maxNativeZoom:16})],
+  sat:[B("World_Imagery",{maxNativeZoom:19}),N("Reference/World_Boundaries_and_Places",{maxNativeZoom:19})]
 };
 let current=null;
 function refreshBase(){
@@ -263,7 +271,7 @@ darkMQ.addEventListener("change",refreshBase);
 refreshBase();
 function setBase(s){isSat=s;positionThumb();refreshBase();}
 
-// ---------- SLIDER ----------
+// ---------- TOGGLE ----------
 const tg=document.getElementById("toggle"),thumb=document.getElementById("thumb");
 const travel=()=>oMap.offsetWidth;
 function positionThumb(){
@@ -328,12 +336,16 @@ async function loadMetro(){
   busy(-1);
 }
 
-// ---------- REAL RAIL TRACKS via the relay ----------
+// ---------- REAL TRACKS via the relay (incl. rack railways) ----------
 const inCat=p=>Array.isArray(p)&&isFinite(p[0])&&isFinite(p[1])&&p[0]>40.3&&p[0]<43.2&&p[1]>-0.3&&p[1]<3.6;
 const esc=s=>s.replace(/[\\^$.*+?()[\]{}|]/g,"\\$&");
+const BBOX="(40.5,0.15,42.9,3.35)";
+const ROUTES='route~"^(train|light_rail|railway|rack_railway|funicular|tram)$"';
 async function fetchTrack(l){
-  const names=(l.alias||[l.id]).map(esc).join("|");
-  const query=`[out:json][timeout:60];rel[type=route][route~"^(train|light_rail|railway)$"][ref~"^(${names})$",i](40.5,0.15,42.9,3.35);out geom;`;
+  const refs=(l.alias||[l.id]).map(esc).join("|");
+  let body=`rel[type=route][${ROUTES}][ref~"^(${refs})$",i]${BBOX};`;
+  if(l.nameRe)body+=`rel[type=route][${ROUTES}][name~"${l.nameRe}",i]${BBOX};`;
+  const query=`[out:json][timeout:60];(${body});out geom;`;
   for(let attempt=0;attempt<2;attempt++){
     try{
       const r=await fetch(WORKER+"/osm?data="+encodeURIComponent(query));
@@ -354,9 +366,8 @@ function applyTrack(id,ways){
   l.layer.setLatLngs(ways);l.casing.setLatLngs(ways);l.geo=ways;
 }
 async function loadTracks(){
-  const lines=L_.filter(l=>!["MON","NUR"].includes(l.id));
   const todo=[];
-  lines.forEach(l=>{
+  L_.forEach(l=>{
     try{const c=JSON.parse(localStorage.getItem("endevant-track-"+l.id));
       if(c&&c.w&&Date.now()-c.t<7*864e5){applyTrack(l.id,c.w);return;}}catch(e){}
     todo.push(l);
@@ -366,13 +377,13 @@ async function loadTracks(){
   let ok=0;
   const worker=async()=>{while(todo.length){const l=todo.shift();const w=await fetchTrack(l);
     if(w){applyTrack(l.id,w);ok++;try{localStorage.setItem("endevant-track-"+l.id,JSON.stringify({t:Date.now(),w}))}catch(e){}}
-    else console.warn("Traçat",l.id,"no trobat — es manté recte");}};
+    else console.warn("Traçat",l.id,"no trobat a OpenStreetMap — es manté recte");}};
   await Promise.all([worker(),worker()]);
   console.info("Traçats nous carregats:",ok);
   busy(-1);
 }
-busy(-1); // initial state set in <body class="loading">
-pending=0;loadMetro();loadTracks();
+pending=0;document.body.classList.remove("loading");
+loadMetro();loadTracks();
 
 // ---------- HIGHLIGHT ----------
 let openState=null;
@@ -390,8 +401,8 @@ function highlight(ids,sel){
 }
 
 // ---------- CAMERA ----------
-function padTL(){return openState&&!isMobile()?[Math.min(420,innerWidth)+48,64]:[40,64];}
-function padBR(){return openState&&isMobile()?[32,innerHeight*.38+48]:[40,80];}
+function padTL(){return openState&&!isMobile()?[Math.min(416,innerWidth)+42,68]:[42,68];}
+function padBR(){return openState&&isMobile()?[26,innerHeight*.38+42]:[42,68];}
 function fitLine(id){map.flyToBounds(lineById[id].layer.getBounds(),{paddingTopLeft:padTL(),paddingBottomRight:padBR(),maxZoom:13,duration:.8});}
 
 // ---------- SEARCH + LEGEND ----------
@@ -447,7 +458,7 @@ const side=document.getElementById("sideBody");
 function open(state){openState=state;document.body.classList.add("open");hidePop();side.scrollTop=0;}
 function closeSide(){openState=null;document.body.classList.remove("open");highlight(null);syncText();}
 const closeBtn=document.getElementById("close");
-closeBtn.addEventListener("mousedown",e=>e.preventDefault()); // keep focus in the field
+closeBtn.addEventListener("mousedown",e=>e.preventDefault());
 closeBtn.onclick=e=>{e.preventDefault();
   if(openState){closeSide();q.select();}else{clearQuery();q.focus();}
 };
@@ -467,7 +478,7 @@ function showStation(s){open("station");q.value=s;syncText();
   map.flyToBounds(L.latLng(lat,lon).toBounds(2500),{paddingTopLeft:padTL(),paddingBottomRight:padBR(),maxZoom:Math.max(map.getZoom(),13),duration:.8});
 }
 function showLine(id){open("line");const l=lineById[id];q.value=id;syncText();highlight([id]);
-  side.innerHTML=`<span class="pill">${OP[l.op]}</span><h2 style="display:flex;gap:12px;align-items:center">${chip(id)}<span>${l.n}</span></h2>
+  side.innerHTML=`<span class="pill">${OP[l.op]}</span><h2 style="display:flex;gap:var(--s-1);align-items:center">${chip(id)}<span>${l.n}</span></h2>
   ${l.s.length?`<div class="meta">${l.s.length} parades principals</div><h5>Parades</h5><ul class="stopList" style="--c:${l.c}">${l.s.map(s=>`<li data-s="${s}">${s}${(linesAt[s]||[]).length>1?` <span style="color:var(--ink3);font-size:12px">· ${linesAt[s].filter(x=>x!==id).join(" ")}</span>`:""}</li>`).join("")}</ul>`:`<div class="meta">Les estacions es carregaran al següent pas.</div>`}`;
   side.querySelectorAll("li").forEach(li=>li.onclick=()=>showStation(li.dataset.s));
   fitLine(id);
