@@ -722,6 +722,56 @@ async function viewBusLine(code){
   const b=BUS[code];if(!b)return;q.value=b.id;syncText();highlight([]);
   const tk=viewToken;
   side.innerHTML=`${head("Bus")}<h2 style="display:flex;gap:var(--s-1);align-items:center">${chipEl(b.id,b.c,b.light,"")}<span>${escH(b.n)}</span></h2><div id="blBody"><div class="depNote">Carregant…</div></div>`;
+  const bb=side.querySelector(".back");if(bb)bb.onclick=back;
   busy(1);
   try{
-    const [gr,pr]=await Promise.all([fetch(WORKER+"/tmb/transit/linies/bus/"+code),fetch(WORKER+"/tmb/transit/linies/bus/"+
+    const [gr,pr]=await Promise.all([fetch(WORKER+"/tmb/transit/linies/bus/"+code),fetch(WORKER+"/tmb/transit/linies/bus/"+code+"/parades")]);
+    if(tk!==viewToken){busy(-1);return;}
+    const g=gr.ok?await gr.json():{features:[]},p=pr.ok?await pr.json():{features:[]};
+    if(tk!==viewToken){busy(-1);return;}
+    const bounds=L.latLngBounds([]);
+    (g.features||[]).forEach(f=>{
+      if(!f.geometry)return;
+      const c=f.geometry.type==="MultiLineString"?f.geometry.coordinates.map(a=>a.map(x=>[x[1],x[0]])):[f.geometry.coordinates.map(x=>[x[1],x[0]])];
+      L.polyline(c,{pane:"lines",color:casingColor(),weight:7,opacity:.9,interactive:false}).addTo(temp);
+      const pl=L.polyline(c,{pane:"lines",color:b.c,weight:4,lineCap:"round",lineJoin:"round",interactive:false}).addTo(temp);
+      bounds.extend(pl.getBounds());
+    });
+    const dirs={};
+    (p.features||[]).forEach(f=>{
+      const pp=f.properties;if(!f.geometry)return;
+      const [lon,lat]=f.geometry.coordinates,codeP=pp.CODI_PARADA;
+      BSTOP[codeP]??={name:pp.NOM_PARADA,ll:[lat,lon]};
+      (dirs[pp.ID_SENTIT??1]??=[]).push({code:codeP,name:pp.NOM_PARADA,o:pp.ORDRE??pp.ORDRE_PARADA??0});
+      const m=L.circleMarker([lat,lon],{pane:"stops",radius:3.5,weight:1.5,fillOpacity:1,...stopStyle(),color:b.c}).addTo(temp);
+      m.bindTooltip(escH(pp.NOM_PARADA),{direction:"top",offset:[0,-8],className:"tip"});
+      m.on("click",e=>{L.DomEvent.stopPropagation(e);nav({t:"bs",id:codeP});});
+      bounds.extend([lat,lon]);
+    });
+    const body=Object.values(dirs).map(arr=>{arr.sort((a,b2)=>a.o-b2.o);
+      return `<h5>Cap a ${escH(arr[arr.length-1].name)}</h5><ul class="stopList" style="--c:${b.c}">${arr.map(s=>`<li data-bs="${escH(s.code)}">${escH(s.name)}</li>`).join("")}</ul>`;}).join("");
+    document.getElementById("blBody").innerHTML=body||`<div class="depNote">No s'han trobat parades.</div>`;
+    side.querySelectorAll("li[data-bs]").forEach(li=>li.onclick=()=>nav({t:"bs",id:li.dataset.bs}));
+    if(bounds.isValid())fly(bounds,15);
+  }catch(e){console.warn("Línia de bus:",e);if(tk===viewToken)document.getElementById("blBody").innerHTML=`<div class="depNote">No s'ha pogut carregar la línia.</div>`;}
+  busy(-1);
+}
+function viewBusStop(code){
+  const s=BSTOP[code];q.value=s?s.name:code;syncText();highlight([]);
+  side.innerHTML=`${head("Parada de bus")}<h2>${escH(s?s.name:code)}</h2><div class="meta">Parada ${escH(code)}</div>${liveH("Properes sortides")}`;
+  if(s){
+    L.circleMarker(s.ll,{pane:"stops",radius:6,weight:3,fillOpacity:1,...stopStyle()}).addTo(temp);
+    fly(L.latLng(s.ll).toBounds(600),Math.max(map.getZoom(),16));
+  }
+  const tk=viewToken;startLive(()=>busLive(code,tk));
+}
+
+side.addEventListener("click",e=>{const c=e.target.closest(".dep [data-bus]");if(c)nav({t:"bl",id:+c.dataset.bus});});
+
+addEventListener("keydown",e=>{if(e.key==="/"&&document.activeElement!==q){e.preventDefault();q.focus();}});
+addEventListener("resize",positionThumb);
+
+quiet=true;q.focus();
+</script>
+</body>
+</html>
