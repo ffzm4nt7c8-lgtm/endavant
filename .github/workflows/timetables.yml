@@ -1,0 +1,47 @@
+name: timetables
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download GTFS
+        env:
+          RENFE: ${{ secrets. RENFE_GTFS_URL }}
+          FGC: ${{ secrets.FGC_GTFS_URL }}
+          TMB: ${{ secrets.TMB_GTFS_URL }}
+        run: |
+          mkdir -p gtfs
+          get() {
+            if [ -z "$2" ]; then echo "skip $1 (no secret)"; return; fi
+            curl -sSL --fail -A "Mozilla/5.0" -o "gtfs/$1.zip" "$2" || { echo "download failed: $1"; return; }
+            unzip -oq "gtfs/$1.zip" -d "gtfs/$1" || echo "unzip failed: $1"
+          }
+          get rod "$RENFE"
+          get fgc "$FGC"
+          get tmb "$TMB"
+
+      - name: Build timetables
+        run: node scripts/build-timetables.mjs
+
+      - name: Commit
+        run: |
+          git config user.name "endavant-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add tt
+          git diff --cached --quiet && echo "no changes" && exit 0
+          git commit -m "Horaris actualitzats"
+          git push
