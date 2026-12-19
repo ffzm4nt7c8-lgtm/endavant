@@ -9,9 +9,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{
-  /* Golden scale: base 16px, each step × φ (1.618) */
   --s-2:6px; --s-1:10px; --s0:16px; --s1:26px; --s2:42px; --s4:110px;
-
   --gap:var(--s-1); --pad:var(--s0); --h:var(--s2); --r:calc(var(--h)/2);
   --sideW:416px; --dockW:380px;
   --top:calc(var(--gap) + env(safe-area-inset-top,0px));
@@ -24,7 +22,8 @@
   --hover:rgba(0,0,0,.05); --soft:rgba(0,0,0,.06);
   --knob:#fff; --knobShadow:0 1px 2px rgba(0,0,0,.12),0 2px 8px rgba(0,0,0,.08);
   --shadow:0 1px 1px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.14);
-  --veil:rgba(228,228,226,.35);
+  --halo:rgba(228,228,226,.18);
+  --liveC:#2e9d5b;
 }
 html.fs{--top:calc(var(--gap) + 28px)}
 @media (prefers-color-scheme:dark){
@@ -34,7 +33,8 @@ html.fs{--top:calc(var(--gap) + 28px)}
     --hover:rgba(255,255,255,.06); --soft:rgba(255,255,255,.08);
     --knob:#4a4f52; --knobShadow:0 1px 2px rgba(0,0,0,.4);
     --shadow:0 1px 1px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.5);
-    --veil:rgba(27,29,31,.35);
+    --halo:rgba(27,29,31,.18);
+    --liveC:#4fc27f;
   }
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -50,16 +50,18 @@ button,input{font-family:var(--font)}
 .tip:before{display:none}
 
 .glass{background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(1.6);backdrop-filter:blur(40px) saturate(1.6);border:1px solid var(--glassEdge);box-shadow:var(--shadow),inset 0 1px 0 var(--glassEdge)}
-/* bottom controls sit on the frosted band: no shadow */
 .flat{box-shadow:inset 0 1px 0 var(--glassEdge)}
 
-/* Frosted band that fades out upward behind the bottom controls */
-.veil{position:fixed;left:0;right:0;bottom:0;height:calc(var(--h) + var(--gap)*2 + var(--s2));z-index:400;pointer-events:none;
-  background:linear-gradient(to top,var(--veil),transparent);
-  -webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);
-  -webkit-mask-image:linear-gradient(to top,#000 0%,#000 35%,transparent 100%);mask-image:linear-gradient(to top,#000 0%,#000 35%,transparent 100%)}
+/* Soft halo hugging each bottom control, radial fade = no visible edge */
+.halo{position:absolute;inset:calc(var(--s1)*-1);z-index:-1;pointer-events:none;border-radius:calc(var(--r) + var(--s1));
+  background:var(--halo);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  -webkit-mask-image:radial-gradient(closest-side,#000 45%,transparent 100%);mask-image:radial-gradient(closest-side,#000 45%,transparent 100%);
+  transition:opacity var(--dur) var(--ease)}
+body.open .dock .halo{opacity:0}
 
-.toggle{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;height:var(--h);width:calc(var(--h)*2);border-radius:var(--r);display:flex;cursor:pointer;touch-action:none;user-select:none}
+.tgWrap{position:fixed;right:var(--gap);bottom:var(--gap);z-index:500;transition:opacity var(--fast) var(--ease)}
+.toggle{position:relative;height:var(--h);width:calc(var(--h)*2);border-radius:var(--r);display:flex;cursor:pointer;touch-action:none;user-select:none}
 .toggle .thumb{position:absolute;top:3px;left:3px;width:calc(var(--h) - 8px);height:calc(var(--h) - 8px);border-radius:50%;background:var(--knob);box-shadow:var(--knobShadow);transition:transform var(--dur) var(--ease)}
 .toggle.dragging .thumb{transition:none}
 .toggle .opt{position:relative;width:calc(var(--h) - 1px);height:100%;display:grid;place-items:center;color:var(--ink3);transition:color var(--dur) var(--ease)}
@@ -122,7 +124,7 @@ body.open .side{opacity:1}
 
 .side h2{font-size:var(--s1);line-height:1.2;letter-spacing:-.02em;font-weight:700}
 .side .meta{font-size:13px;color:var(--ink2);margin-top:var(--s-2)}
-.side h5{font-size:var(--s-1);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:var(--s1) 0 var(--s-1)}
+.side h5{font-size:var(--s-1);letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);font-weight:600;margin:var(--s1) 0 var(--s-1);display:flex;align-items:center;gap:var(--s-2)}
 .lineRow{display:flex;align-items:center;gap:var(--s-1);padding:var(--s-1) 0;border-top:1px solid var(--glassLine);cursor:pointer}
 .lineRow:hover .t{text-decoration:underline}
 .lineRow .t{font-size:14px;font-weight:600}
@@ -136,11 +138,20 @@ body.open .side{opacity:1}
 .stopList:before{content:"";position:absolute;left:6px;top:14px;bottom:14px;width:3px;border-radius:3px;background:var(--c)}
 .stopList li:before{content:"";position:absolute;left:-24px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--c)}
 
+/* Live departures */
+.liveTag{display:inline-flex;align-items:center;gap:5px;color:var(--liveC);letter-spacing:.08em}
+.liveTag i{width:6px;height:6px;border-radius:50%;background:var(--liveC);animation:pulse 2s var(--ease) infinite}
+@keyframes pulse{50%{opacity:.3}}
+.dep{display:flex;align-items:center;gap:var(--s-1);padding:var(--s-1) 0;border-top:1px solid var(--glassLine)}
+.dep .d{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dep .m{display:flex;gap:var(--s-1);font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.dep .m b{color:var(--ink);font-weight:700}
+.depNote{font-size:13px;color:var(--ink3);padding:var(--s-1) 0}
+
 @media (max-width:700px){
   .dock{width:calc(100vw - 2*var(--gap))}
-  .toggle{bottom:calc(var(--gap)*2 + var(--h))}
-  .veil{height:calc(var(--h)*2 + var(--gap)*3 + var(--s2))}
-  body.open .toggle{opacity:0;pointer-events:none}
+  .tgWrap{bottom:calc(var(--gap)*2 + var(--h))}
+  body.open .tgWrap{opacity:0;pointer-events:none}
   body.open .sideWrap{height:calc(38dvh - var(--h))}
   .side h2{font-size:22px}
 }
@@ -148,15 +159,17 @@ body.open .side{opacity:1}
 </head>
 <body class="loading">
 <div id="map"></div>
-<div class="veil"></div>
 
-<div class="toggle glass flat" id="toggle" role="switch" aria-label="Mapa / Satèl·lit" aria-checked="false">
-  <div class="thumb" id="thumb"></div>
-  <div class="opt on" id="oMap" title="Mapa">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
-  </div>
-  <div class="opt" id="oSat" title="Satèl·lit">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 7 4 4-6 6-4-4z"/><path d="m15 5 2-2 4 4-2 2M9 19l-2 2-4-4 2-2"/><path d="M15 15a4 4 0 0 1-4 4M18 15a7 7 0 0 1-7 7"/></svg>
+<div class="tgWrap">
+  <div class="halo"></div>
+  <div class="toggle glass flat" id="toggle" role="switch" aria-label="Mapa / Satèl·lit" aria-checked="false">
+    <div class="thumb" id="thumb"></div>
+    <div class="opt on" id="oMap" title="Mapa">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+    </div>
+    <div class="opt" id="oSat" title="Satèl·lit">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 7 4 4-6 6-4-4z"/><path d="m15 5 2-2 4 4-2 2M9 19l-2 2-4-4 2-2"/><path d="M15 15a4 4 0 0 1-4 4M18 15a7 7 0 0 1-7 7"/></svg>
+    </div>
   </div>
 </div>
 
@@ -173,6 +186,7 @@ body.open .side{opacity:1}
 </div>
 
 <div class="dock">
+  <div class="halo"></div>
   <div class="card glass flat">
     <div class="popWrap" id="popWrap"><div class="pop"><div class="popInner" id="pop"></div></div></div>
     <label class="search">
@@ -204,6 +218,7 @@ const S = {
 "Sant Cugat":[2.081,41.473],"Terrassa Nacions Unides":[2.030,41.572],"Sabadell Parc del Nord":[2.106,41.561],"Martorell Enllaç":[1.935,41.480],"Monistrol de Montserrat":[1.842,41.612],"Montserrat":[1.837,41.593],"Manresa Baixador":[1.826,41.728],"Igualada":[1.617,41.580],
 "Balaguer":[0.811,41.789],"Tremp":[0.896,42.167],"La Pobla de Segur":[0.968,42.247],"Núria":[2.153,42.397]
 };
+const MS = {}; // metro stations: key "m<grup>" -> {name, ll:[lat,lon], codes:Set}
 const OP={rod:"Rodalies de Catalunya",fgc:"FGC",tmb:"Metro de Barcelona (TMB)"};
 const L_=[
 {id:"R1",op:"rod",c:"#6fb3df",light:1,n:"Molins de Rei – Maçanet-Massanes",s:["Molins de Rei","Barcelona-Sants","Plaça de Catalunya","Arc de Triomf","Badalona","Mataró","Calella","Blanes","Maçanet-Massanes"]},
@@ -228,6 +243,9 @@ const L_=[
 const lineById={}, linesAt={}, stationMarkers={};
 const MAJOR=new Set(["Barcelona-Sants","Plaça de Catalunya","Girona","Lleida Pirineus","Tarragona","Reus","Manresa","Vic","Figueres","Tortosa","Granollers Centre","Puigcerdà","Sant Vicenç de Calders","Mataró"]);
 const isMobile=()=>innerWidth<=700;
+const nm=k=>MS[k]?MS[k].name:k;
+const llOf=k=>MS[k]?MS[k].ll:[S[k][1],S[k][0]];
+const escH=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 // ---------- LOADING ----------
 let pending=0;
@@ -324,6 +342,19 @@ L_.forEach(l=>{try{addLine(l)}catch(e){console.warn("Línia",l.id,e)}});
 Object.keys(S).forEach(addStation);
 map.on("click",()=>{if(openState)closeSide();});
 
+// metro stations only from zoom 12
+const metroGroup=L.layerGroup();
+const METRO_Z=12;
+const syncMetro=()=>{map.getZoom()>=METRO_Z?metroGroup.addTo(map):metroGroup.remove();};
+map.on("zoomend",syncMetro);
+function addMetroStation(k){
+  if(stationMarkers[k])return;
+  const m=L.circleMarker(MS[k].ll,{pane:"stops",radius:3.5,weight:1.5,fillOpacity:1,...stopStyle()});
+  m.bindTooltip(MS[k].name,{direction:"top",offset:[0,-8],className:"tip"});
+  m.on("click",e=>{L.DomEvent.stopPropagation(e);showStation(k)});
+  metroGroup.addLayer(m);stationMarkers[k]=m;
+}
+
 // ---------- TMB METRO ----------
 async function loadMetro(){
   busy(1);
@@ -335,11 +366,34 @@ async function loadMetro(){
       const p=f.properties, id=p.NOM_LINIA||("L"+p.CODI_LINIA);
       if(!f.geometry||lineById[id])return;
       const coords=f.geometry.type==="MultiLineString"?f.geometry.coordinates.map(a=>a.map(c=>[c[1],c[0]])):f.geometry.coordinates.map(c=>[c[1],c[0]]);
-      addLine({id,op:"tmb",light:p. COLOR_TEXT_LINIA==="000000",c:"#"+(p.COLOR_LINIA||"888888"),n:p.DESC_LINIA||id,s:[],geo:coords,code:p.CODI_LINIA,order:p.ORDRE_LINIA||99});
+      addLine({id,op:"tmb",light:p.COLOR_TEXT_LINIA==="000000",c:"#"+(p.COLOR_LINIA||"888888"),n:p.DESC_LINIA||id,s:[],geo:coords,code:p.CODI_LINIA,order:p.ORDRE_LINIA||99});
     });
     buildIndex();
+    await loadMetroStations();
   }catch(e){console.warn("Metro no carregat:",e);}
   busy(-1);
+}
+async function loadMetroStations(){
+  try{
+    const r=await fetch(WORKER+"/tmb/transit/linies/metro/estacions");
+    if(!r.ok)throw new Error(r.status);
+    const gj=await r.json(),byLine={};
+    gj.features.forEach(f=>{
+      const p=f.properties;
+      if(!f.geometry||p.ID_TIPUS_ESTAT!==1)return; // only stations in service
+      const k="m"+p.CODI_GRUP_ESTACIO,[lon,lat]=f.geometry.coordinates;
+      const st=MS[k]??={name:p.NOM_ESTACIO,ll:[lat,lon],codes:new Set()};
+      st.codes.add(p. CODI_ESTACIO);
+      (byLine[p.NOM_LINIA]??=[]).push({k,o:p.ORDRE_ESTACIO});
+    });
+    Object.entries(byLine).forEach(([id,arr])=>{
+      const l=lineById[id];if(!l)return;
+      l.s=[...new Set(arr.sort((a,b)=>a.o-b.o).map(x=>x.k))];
+      l.s.forEach(k=>(linesAt[k]??=[]).includes(id)||linesAt[k].push(id));
+    });
+    Object.keys(MS).forEach(addMetroStation);
+    syncMetro();buildIndex();
+  }catch(e){console.warn("Estacions de metro no carregades:",e);}
 }
 
 // ---------- REAL TRACKS via the relay ----------
@@ -399,10 +453,10 @@ function highlight(ids,sel){
     l.layer.setStyle({opacity:on?1:.12});l.casing.setStyle({opacity:on?.9:0});
     if(ids&&on)l.layer.bringToFront();
   });
-  const stopSet=new Set(ids?ids.flatMap(i=>lineById[i].s):Object.keys(S));
+  const stopSet=ids?new Set(ids.flatMap(i=>lineById[i].s)):null;
   Object.entries(stationMarkers).forEach(([n,m])=>{
-    const on=stopSet.has(n);
-    m.setStyle({opacity:on?1:.2,fillOpacity:on?1:.2,weight:n===sel?3:(MAJOR.has(n)?2.2:1.6)});
+    const on=!stopSet||stopSet.has(n), metro=!!MS[n];
+    m.setStyle({opacity:on?1:.2,fillOpacity:on?1:.2,weight:n===sel?3:(metro?1.5:(MAJOR.has(n)?2.2:1.6))});
   });
 }
 
@@ -418,7 +472,8 @@ const chip=id=>{const l=lineById[id];return `<button class="chip ${l.light?"ligh
 const norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9 ]/g," ");
 let index=[];
 function buildIndex(){
-  index=[...Object.keys(S).map(s=>({t:"st",id:s,name:s,sub:[...new Set((linesAt[s]||[]).map(i=>OP[lineById[i].op]))].join(" · ")})),
+  index=[... Object.keys(S).map(s=>({t:"st",id:s,name:s,sub:[...new Set((linesAt[s]||[]).map(i=>OP[lineById[i].op]))].join(" · ")})),
+    ...Object.keys(MS).map(k=>({t:"st",id:k,name:MS[k].name,sub:OP.tmb})),
     ...Object.values(lineById).map(l=>({t:"ln",id:l.id,name:l.id+"  "+l.n,sub:OP[l.op]}))];
 }
 buildIndex();
@@ -431,7 +486,7 @@ let results=[],act=0,quiet=false;
 function find(v){const n=norm(v).trim();if(!n)return[];
   return index.map(r=>{const h=norm(r.name);const i=h.indexOf(n);const ws=h.split(" ").some(w=>w.startsWith(n));return {r,score:i<0?-1:(i===0?3:ws?2:1)}}).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.r.name.length-b.r.name.length).map(x=>x.r);}
 function itemsHTML(list,limit){
-  return list.slice(0,limit).map((r,i)=>`<div class="item ${i===act?"act":""}" data-i="${i}"><div><div class="nm">${r.t==="ln"?r.id:r.name}</div><div class="sub">${r.t==="ln"?lineById[r.id].n+" · "+r.sub:r.sub}</div></div><div class="chips">${(r.t==="ln"?[r.id]:(linesAt[r.id]||[])).slice(0,5).map(chip).join("")}</div></div>`).join("")||`<div class="item"><div class="sub">Cap resultat.</div></div>`;
+  return list.slice(0,limit).map((r,i)=>`<div class="item ${i===act?"act":""}" data-i="${i}"><div><div class="nm">${r.t==="ln"?r.id:escH(r.name)}</div><div class="sub">${r.t==="ln"?lineById[r.id].n+" · "+r.sub:r.sub}</div></div><div class="chips">${(r.t==="ln"?[r.id]:(linesAt[r.id]||[])).slice(0,5).map(chip).join("")}</div></div>`).join("")||`<div class="item"><div class="sub">Cap resultat.</div></div>`;
 }
 function hidePop(){popWrap.classList.remove("show");}
 function renderPop(){
@@ -459,33 +514,72 @@ q.addEventListener("blur",()=>setTimeout(hidePop,120));
 function pick(r){if(!r)return;hidePop();r.t==="st"?showStation(r.id):showLine(r.id);}
 function clearQuery(){q.value="";results=[];syncText();renderPop();}
 
+// ---------- LIVE (TMB iMetro) ----------
+let liveTimer=null,liveKey=null;
+function stopLive(){clearInterval(liveTimer);liveTimer=null;liveKey=null;}
+function toMs(t){t=+t;if(!isFinite(t))return null;if(t>1e12)return t;if(t>1e9)return t*1000;return Date.now()+t*1000;}
+async function loadLive(k){
+  const box=document.getElementById("deps");if(!box||!MS[k])return;
+  try{
+    const r=await fetch(WORKER+"/tmb/itransit/metro/estacions?estacions="+[...MS[k].codes].join(","));
+    if(!r.ok)throw new Error(r.status);
+    const j=await r.json(),rows=[];
+    const walk=(o,c)=>{
+      if(Array.isArray(o)){o.forEach(x=>walk(x,c));return;}
+      if(!o||typeof o!=="object")return;
+      const ctx={...c};
+      if(o.nom_linia)ctx.line=o.nom_linia;
+      if(o.desti_trajecte)ctx.dest=o.desti_trajecte;
+      if(Array.isArray(o.propers_trens)){o.propers_trens.forEach(t=>{const ms=toMs(t.temps_arribada??t.temps_restant);if(ms)rows.push({line:ctx.line,dest:ctx.dest,ms});});return;}
+      Object.values(o).forEach(v=>v&&typeof v==="object"&&walk(v,ctx));
+    };
+    walk(j,{});
+    if(liveKey!==k)return;
+    const groups={};
+    rows.filter(x=>x.ms>Date.now()-30000).sort((a,b)=>a.ms-b.ms).forEach(x=>{
+      const g=groups[x.line+"|"+x.dest]??={line:x.line,dest:x.dest,t:[]};if(g.t.length<3)g.t.push(x.ms);
+    });
+    const list=Object.values(groups).sort((a,b)=>a.t[0]-b.t[0]);
+    const fmt=ms=>{const m=Math.max(0,Math.round((ms-Date.now())/60000));return m===0?"<b>ara</b>":`<b>${m}</b> min`;};
+    box.innerHTML=list.length?list.map(g=>`<div class="dep">${lineById[g.line]?chip(g.line):""}<div class="d">${escH(g.dest||"")}</div><div class="m">${g.t.map(fmt).join("")}</div></div>`).join("")
+      :`<div class="depNote">Ara mateix no hi ha sortides en directe.</div>`;
+  }catch(e){
+    console.warn("iMetro:",e);
+    if(liveKey===k)box.innerHTML=`<div class="depNote">No s'han pogut carregar les sortides.</div>`;
+  }
+}
+
 // ---------- RISING PANEL ----------
 const side=document.getElementById("sideBody");
-function open(state){openState=state;document.body.classList.add("open");hidePop();side.scrollTop=0;}
-function closeSide(){openState=null;document.body.classList.remove("open");highlight(null);syncText();}
+function open(state){stopLive();openState=state;document.body.classList.add("open");hidePop();side.scrollTop=0;}
+function closeSide(){stopLive();openState=null;document.body.classList.remove("open");highlight(null);syncText();}
 const closeBtn=document.getElementById("close");
 closeBtn.addEventListener("mousedown",e=>e.preventDefault());
 closeBtn.onclick=e=>{e.preventDefault();
   if(openState){closeSide();q.select();}else{clearQuery();q.focus();}
 };
 function renderResults(){open("results");
-  side.innerHTML=`<span class="pill">Cerca</span><h2>“${q.value.replace(/</g,"&lt;")}”</h2><div class="meta">${results.length} resultat${results.length===1?"":"s"}</div><h5>Resultats</h5><div id="resList"></div>`;
+  side.innerHTML=`<span class="pill">Cerca</span><h2>“${escH(q.value)}”</h2><div class="meta">${results.length} resultat${results.length===1?"":"s"}</div><h5>Resultats</h5><div id="resList"></div>`;
   const el=document.getElementById("resList");act=-1;el.innerHTML=itemsHTML(results,40);
   el.onclick=e=>{const it=e.target.closest(".item[data-i]");if(it)pick(results[+it.dataset.i]);};
   if(results.length)highlight([...new Set(results.flatMap(r=>r.t==="ln"?[r.id]:(linesAt[r.id]||[])))]);
 }
-function showStation(s){open("station");q.value=s;syncText();
-  const ids=linesAt[s]||[];highlight(ids,s);
-  side.innerHTML=`<span class="pill">Estació</span><h2>${s}</h2><div class="meta">${[...new Set(ids.map(i=>OP[lineById[i].op]))].join(" · ")}</div>
-  <h5>Properes sortides</h5><div class="live"><b>Els horaris en directe arriben aviat.</b><br>Cada sortida indicarà si és <b>en directe</b> o <b>programada</b>.</div>
+function showStation(k){open("station");const name=nm(k),metro=!!MS[k];q.value=name;syncText();
+  const ids=linesAt[k]||[];highlight(ids,k);
+  const deps=metro
+    ?`<h5>Properes sortides <span class="liveTag"><i></i>En directe</span></h5><div id="deps"><div class="depNote">Carregant…</div></div>`
+    :`<h5>Properes sortides</h5><div class="live"><b>Els horaris en directe arriben aviat.</b><br>Cada sortida indicarà si és <b>en directe</b> o <b>programada</b>.</div>`;
+  side.innerHTML=`<span class="pill">Estació</span><h2>${escH(name)}</h2><div class="meta">${[...new Set(ids.map(i=>OP[lineById[i].op]))].join(" · ")}</div>
+  ${deps}
   <h5>Línies</h5>${ids.map(i=>{const l=lineById[i];return `<div class="lineRow" data-line="${i}">${chip(i)}<div><div class="t">${l.n}</div><div class="o">${OP[l.op]}</div></div></div>`}).join("")}`;
   side.querySelectorAll(".lineRow").forEach(r=>r.onclick=()=>showLine(r.dataset.line));
-  const [lon,lat]=S[s];
-  map.flyToBounds(L.latLng(lat,lon).toBounds(2500),{paddingTopLeft:padTL(),paddingBottomRight:padBR(),maxZoom:Math.max(map.getZoom(),13),duration:.8});
+  if(metro){liveKey=k;loadLive(k);liveTimer=setInterval(()=>loadLive(k),20000);}
+  const [lat,lon]=llOf(k);
+  map.flyToBounds(L.latLng(lat,lon).toBounds(metro?800:2500),{paddingTopLeft:padTL(),paddingBottomRight:padBR(),maxZoom:Math.max(map.getZoom(),metro?15:13),duration:.8});
 }
 function showLine(id){open("line");const l=lineById[id];q.value=id;syncText();highlight([id]);
   side.innerHTML=`<span class="pill">${OP[l.op]}</span><h2 style="display:flex;gap:var(--s-1);align-items:center">${chip(id)}<span>${l.n}</span></h2>
-  ${l.s.length?`<div class="meta">${l.s.length} parades principals</div><h5>Parades</h5><ul class="stopList" style="--c:${l.c}">${l.s.map(s=>`<li data-s="${s}">${s}${(linesAt[s]||[]).length>1?` <span style="color:var(--ink3);font-size:12px">· ${linesAt[s].filter(x=>x!==id).join(" ")}</span>`:""}</li>`).join("")}</ul>`:`<div class="meta">Les estacions es carregaran al següent pas.</div>`}`;
+  ${l.s.length?`<div class="meta">${l.s.length} ${l.op==="tmb"?"estacions":"parades principals"}</div><h5>Parades</h5><ul class="stopList" style="--c:${l.c}">${l.s.map(s=>`<li data-s="${escH(s)}">${escH(nm(s))}${(linesAt[s]||[]).length>1?` <span style="color:var(--ink3);font-size:12px">· ${linesAt[s].filter(x=>x!==id).join(" ")}</span>`:""}</li>`).join("")}</ul>`:`<div class="meta">Carregant estacions…</div>`}`;
   side.querySelectorAll("li").forEach(li=>li.onclick=()=>showStation(li.dataset.s));
   fitLine(id);
 }
