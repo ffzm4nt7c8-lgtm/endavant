@@ -1,4 +1,5 @@
 const WORKER = "https://endavant-relay.bdywtry5wm.workers.dev";
+// MapLibre engine
 
 const S = {
 "Barcelona-Sants":[2.140,41.379],"Passeig de Gràcia":[2.165,41.392],"Plaça de Catalunya":[2.170,41.387],"Arc de Triomf":[2.181,41.391],"El Clot-Aragó":[2.187,41.408],"Sant Andreu Comtal":[2.190,41.436],"Plaça d'Espanya":[2.149,41.375],
