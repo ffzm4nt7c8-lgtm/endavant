@@ -18,7 +18,8 @@ const metroCodes = {};// rail station name -> Set of metro codes (when merged)
 const BUS = {};       // bus lines by code -> {id,n,c,light,code}
 const BUS_BY_NAME = {};
 const BSTOP = {};     // bus stops by code -> {name, ll}
-const OP={rod:"Rodalies de Catalunya",fgc:"FGC",tmb:"Metro de Barcelona (TMB)",bus:"Bus (TMB)"};
+const MBS = {};       // Manresa urban bus stops: "mb<id>" -> {name, ll}
+const OP={rod:"Rodalies de Catalunya",fgc:"FGC",tmb:"Metro de Barcelona (TMB)",bus:"Bus (TMB)",mbus:"Bus urbà de Manresa"};
 const L_=[
 {id:"R1",op:"rod",c:"#8ec5e6",n:"Molins de Rei – Maçanet-Massanes",s:["Molins de Rei","Barcelona-Sants","Plaça de Catalunya","Arc de Triomf","Badalona","Mataró","Calella","Blanes","Maçanet-Massanes"]},
 {id:"R2",op:"rod",c:"#9fcf8f",n:"Sant Vicenç de Calders – Granollers",s:["Sant Vicenç de Calders","Vilanova i la Geltrú","Sitges","Castelldefels","Bellvitge","Barcelona-Sants","Passeig de Gràcia","El Clot-Aragó","Granollers Centre"]},
@@ -26,7 +27,7 @@ const L_=[
 {id:"R3",op:"rod",c:"#e8a08f",n:"Barcelona – Vic – Puigcerdà",s:["Plaça de Catalunya","Arc de Triomf","Sant Andreu Comtal","Montcada i Reixac","Granollers-Canovelles","La Garriga","Vic","Ripoll","Ribes de Freser","Puigcerdà"]},
 {id:"R4",op:"rod",c:"#f0d27a",n:"Sant Vicenç de Calders – Manresa",s:["Sant Vicenç de Calders","Vilafranca del Penedès","Martorell","Molins de Rei","Barcelona-Sants","Plaça de Catalunya","Sant Andreu Comtal","Montcada i Reixac","Sabadell Centre","Terrassa","Manresa"]},
 {id:"R11",op:"rod",c:"#a3aee0",n:"Barcelona – Girona – Portbou",s:["Barcelona-Sants","Passeig de Gràcia","El Clot-Aragó","Granollers Centre","Sant Celoni","Maçanet-Massanes","Girona","Figueres","Portbou"]},
-{id:"R12",op:"rod",c:"#d6bc94",n:"Manresa – Cervera – Lleida",alias:["R12"],nameRe:"R12([^0-9]|$)",s:["Manresa","Cervera","Tàrrega","Lleida Pirineus"]},
+{id:"R12",op:"rod",c:"#d6bc94",n:"Manresa – Cervera – Lleida",alias:["R12"],nameRe:"R12([^0-9]|$)|Manresa.*Lleida|Lleida.*Manresa",s:["Manresa","Cervera","Tàrrega","Lleida Pirineus"]},
 {id:"R13",op:"rod",c:"#eba5c8",n:"Barcelona – Valls – Lleida",s:["Sant Vicenç de Calders","Valls","Montblanc","Lleida Pirineus"]},
 {id:"R14",op:"rod",c:"#c3a6dc",n:"Barcelona – Tarragona – Reus – Lleida",s:["Sant Vicenç de Calders","Tarragona","Reus","Montblanc","Lleida Pirineus"]},
 {id:"R15",op:"rod",c:"#b39478",n:"Barcelona – Reus – Riba-roja",s:["Reus","Móra la Nova","Riba-roja d'Ebre"]},
@@ -43,8 +44,8 @@ const lineById={}, linesAt={}, stationMarkers={};
 const MAJOR=new Set(["Barcelona-Sants","Plaça de Catalunya","Girona","Lleida Pirineus","Tarragona","Reus","Manresa","Vic","Figueres","Tortosa","Granollers Centre","Puigcerdà","Sant Vicenç de Calders","Mataró"]);
 const isMobile=()=>innerWidth<=700;
 const res=k=>alias[k]||k;
-const nm=k=>MS[k]?MS[k].name:k;
-const llOf=k=>MS[k]?MS[k].ll:[S[k][1],S[k][0]];
+const nm=k=>MS[k]?MS[k].name:MBS[k]?MBS[k].name:k;
+const llOf=k=>MS[k]?MS[k].ll:MBS[k]?MBS[k].ll:[S[k][1],S[k][0]];
 const codesOf=k=>MS[k]?MS[k].codes:metroCodes[k];
 const escH=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dist=(a,b)=>map.distance(a,b);
@@ -62,13 +63,11 @@ addEventListener("resize",checkFS);document.addEventListener("fullscreenchange",
 const darkMQ=matchMedia("(prefers-color-scheme: dark)");
 let isSat=true;
 const casingColor=()=>isSat?"#111":(darkMQ.matches?"#1b1d1f":"#fff");
-// stops take their line's colour; interchanges stay neutral (white, ink ring)
 const stopStyle=k=>{
   const ids=(k&&linesAt[k])||[], dk=darkMQ.matches;
   if(ids.length===1&&lineById[ids[0]])return {color:casingColor(),fillColor:lineById[ids[0]].c};
   return dk?{color:"#0e1011",fillColor:"#f0f1ef"}:{color:"#16191b",fillColor:"#fff"};
 };
-// trains: glass-white body with a ring in the line colour
 const trainStyle=line=>({color:lineColor(line),weight:2.5,fillColor:"#fff",fillOpacity:.88,radius:6});
 
 // ---------- MAP ----------
@@ -82,17 +81,17 @@ const labelsPane=map.createPane("labels");labelsPane.style.zIndex=415;labelsPane
 map.createPane("stops").style.zIndex=420;
 map.createPane("trains").style.zIndex=430;
 
-const RETINA=L.Browser.retina;
+const RETINA=L. Browser.retina;
 document.documentElement.style.setProperty("--tile",(RETINA?128:256)+.5+"px");
 const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/";
 const B=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:3,updateWhenZooming:true,updateWhenIdle:false,detectRetina:true,className:"rt",...o});
 const N=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:3,updateWhenZooming:true,updateWhenIdle:false,pane:"labels",className:"lb",...o});
+const C=(s,o={})=>L.tileLayer(`https://{s}.basemaps.cartocdn.com/${s}/{z}/{x}/{y}{r}.png`,{subdomains:"abcd",maxZoom:20,maxNativeZoom:20,keepBuffer:3,updateWhenZooming:true,updateWhenIdle:false,className:"lb",...o});
 const layers={
-  light:[B("Canvas/World_Light_Gray_Base",{maxNativeZoom:16}),N("Canvas/World_Light_Gray_Reference",{maxNativeZoom:16})],
-  dark:[B("Canvas/World_Dark_Gray_Base",{maxNativeZoom:16}),N("Canvas/World_Dark_Gray_Reference",{maxNativeZoom:16})],
+  light:[C("light_nolabels"),C("light_only_labels",{pane:"labels"})],
+  dark:[C("dark_nolabels"),C("dark_only_labels",{pane:"labels"})],
   sat:[B("World_Imagery",{maxNativeZoom:19}),N("Reference/World_Boundaries_and_Places",{maxNativeZoom:19})]
 };
-// satellite and the themed map both stay loaded (preloaded); only opacity changes
 function refreshBase(){
   const theme=darkMQ.matches?"dark":"light", want=isSat?"sat":theme;
   ["light","dark","sat"].forEach(k=>{
@@ -107,7 +106,6 @@ function refreshBase(){
   Object.values(lineById).forEach(l=>l.casing&&l.casing.setStyle({color:casingColor()}));
   restyleStops();
 }
-// the hidden base pauses while zooming so the visible one gets all the bandwidth
 let idleT=null;
 map.on("zoomstart",()=>{clearTimeout(idleT);const hid=isSat?(darkMQ.matches?"dark":"light"):"sat";layers[hid].forEach(l=>map.hasLayer(l)&&map.removeLayer(l));});
 map.on("moveend",()=>{clearTimeout(idleT);idleT=setTimeout(refreshBase,900);});
@@ -165,19 +163,24 @@ L_.forEach(l=>{try{addLine(l)}catch(e){console.warn("Línia",l.id,e)}});
 Object.keys(S).forEach(addStation);
 map.on("click",()=>{if(openState)closeSide();});
 
-// metro stops: from zoom 12, or whenever their line is in focus
-const METRO_Z=12;
-let hlSet=null;
+const STOP_Z=10, METRO_Z=12, MB_Z=13, MB_LINE_Z=11;
+let hlSet=null,hlIds=null,openState=null,homeView=null;
 function syncMetro(){
-  const z=map.getZoom()>=METRO_Z;
-  Object.keys(MS).forEach(k=>{
-    if(alias[k])return;const m=stationMarkers[k];if(!m)return;
-    const on=z||(hlSet&&hlSet.has(k));
+  const z=map.getZoom();
+  Object.entries(stationMarkers).forEach(([k,m])=>{
+    if(alias[k])return;
+    const minZ=MS[k]?METRO_Z:MBS[k]?MB_Z:STOP_Z;
+    const on=z>=minZ||(hlSet&&hlSet.has(k));
     if(on&&!map.hasLayer(m))m.addTo(map);else if(!on&&map.hasLayer(m))m.remove();
   });
+  Object.values(lineById).forEach(l=>{
+    if(l.op!=="mbus")return;
+    const on=z>=MB_LINE_Z||(hlIds&&hlIds.includes(l.id));
+    [l.casing,l.layer].forEach(x=>{if(on&&!map.hasLayer(x))x.addTo(map);else if(!on&&map.hasLayer(x))x.remove();});
+  });
 }
+syncMetro();
 map.on("zoomend",()=>{syncMetro();declutter();});
-// hide dots that would overlap: important stops first, then trains, then the rest
 const GAP_PX=13;
 function declutter(){
   const placed=[],ok=p=>placed.every(q2=>Math.abs(q2.x-p.x)>GAP_PX||Math.abs(q2.y-p.y)>GAP_PX);
@@ -226,7 +229,6 @@ async function loadMetroStations(){
       st.codes.add(p.CODI_ESTACIO);
       (byLine[p.NOM_LINIA]??=[]).push({k,o:p.ORDRE_ESTACIO});
     });
-    // merge metro stations that sit on top of a rail station (one stop, one panel)
     Object.entries(MS).forEach(([k,st])=>{
       let best=null,bd=350;
       Object.entries(S).forEach(([n,[lo,la]])=>{const d=dist(st.ll,[la,lo]);if(d<bd){bd=d;best=n;}});
@@ -238,11 +240,11 @@ async function loadMetroStations(){
       l.s.forEach(k=>(linesAt[k]??=[]).includes(id)||linesAt[k].push(id));
     });
     Object.keys(MS).forEach(addMetroStation);restyleStops();
-    syncMetro();declutter();
+    syncMetro();declutter();if(typeof GRAPH!=="undefined")GRAPH=null;
   }catch(e){console.warn("Estacions de metro no carregades:",e);}
 }
 
-// ---------- TMB BUS (index only; drawn on demand) ----------
+// ---------- TMB BUS ----------
 async function loadBus(){
   try{
     const [lr,sr]=await Promise.all([
@@ -250,7 +252,7 @@ async function loadBus(){
       fetch(WORKER+"/tmb/transit/parades")
     ]);
     if(lr.ok)(await lr.json()).features.forEach(f=>{const p=f.properties;
-      const b={id:String(p.NOM_LINIA),n:p.DESC_LINIA||"",c:"#"+(p.COLOR_LINIA||"888888"),light:p.COLOR_TEXT_LINIA==="000000",code:p.CODI_LINIA,order:p.ORDRE_LINIA};
+      const b={id:String(p.NOM_LINIA),n:p.DESC_LINIA||"",c:"#"+(p.COLOR_LINIA||"888888"),light:p.COLOR_TEXT_LINIA==="000000",code:p.CODI_LINIA,order:p. ORDRE_LINIA};
       BUS[b.code]=b;BUS_BY_NAME[b.id]=b;});
     if(sr.ok)(await sr.json()).features.forEach(f=>{const p=f.properties;if(!f.geometry)return;
       const [lon,lat]=f.geometry.coordinates;BSTOP[p.CODI_PARADA]={name:p.NOM_PARADA,ll:[lat,lon]};});
@@ -318,9 +320,56 @@ async function fetchTrack(l){
   }
   return null;
 }
+function chainWays(ways){
+  const left=ways.map(w=>w.slice()),out=[];
+  const near=(a,b)=>Math.abs(a[0]-b[0])<2e-5&&Math.abs(a[1]-b[1])<2e-5;
+  while(left.length){
+    let c=left.shift(),grew=true;
+    while(grew){grew=false;
+      for(let i=0;i<left.length;i++){const w=left[i];
+        if(near(c[c.length-1],w[0]))c=c.concat(w.slice(1));
+        else if(near(c[c.length-1],w[w.length-1]))c=c.concat(w.slice(0,-1).reverse());
+        else if(near(c[0],w[w.length-1]))c=w.concat(c.slice(1));
+        else if(near(c[0],w[0]))c=w.slice(1).reverse().concat(c);
+        else continue;
+        left.splice(i,1);grew=true;break;}
+    }
+    out.push(c);
+  }
+  return out;
+}
+function smooth(w,it=2){
+  for(let n=0;n<it;n++){
+    if(w.length<3)return w;
+    const o=[w[0]];
+    for(let i=0;i<w.length-1;i++){const a=w[i],b=w[i+1];
+      o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]);}
+    o.push(w[w.length-1]);w=o;
+  }
+  return w;
+}
+function nearestOnLines(ll,geos){
+  const p=map.project(ll,16);let best=null,bd=Infinity;
+  geos.forEach(g=>g.forEach(w=>{for(let i=0;i<w.length-1;i++){
+    const a=map.project(w[i],16),b=map.project(w[i+1],16),dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy;
+    let t=L2?((p.x-a.x)*dx+(p.y-a.y)*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+    const q={x:a.x+t*dx,y:a.y+t*dy},d=(q.x-p.x)**2+(q.y-p.y)**2;
+    if(d<bd){bd=d;best=q;}}}));
+  if(!best)return null;const r=map.unproject(L.point(best.x,best.y),16);
+  return map.distance(ll,r)<=400?r:null;
+}
+function snapStops(){
+  Object.entries(stationMarkers).forEach(([k,m])=>{
+    if(!S[k])return;
+    const geos=(linesAt[k]||[]).map(i=>lineById[i]&&lineById[i].geo).filter(Boolean);
+    if(!geos.length)return;
+    const r=nearestOnLines([S[k][1],S[k][0]],geos);if(r)m.setLatLng(r);
+  });
+}
 function applyTrack(id,ways){
   const l=lineById[id];if(!l||!ways||!ways.length)return;
-  l.layer.setLatLngs(ways);l.casing.setLatLngs(ways);l.geo=ways;
+  const g=chainWays(ways).map(w=>smooth(w));
+  l.layer.setLatLngs(g);l.casing.setLatLngs(g);l.geo=g;
 }
 async function loadTracks(){
   const todo=[];
@@ -329,26 +378,146 @@ async function loadTracks(){
       if(c&&c.w&&Date.now()-c.t<7*864e5){applyTrack(l.id,c.w);return;}}catch(e){}
     todo.push(l);
   });
-  if(!todo.length)return;
+  if(!todo.length){snapStops();declutter();return;}
   busy(1);
   const worker=async()=>{while(todo.length){const l=todo.shift();const w=await fetchTrack(l);
     if(w){applyTrack(l.id,w);try{localStorage.setItem("endavant-track-"+l.id,JSON.stringify({t:Date.now(),w}))}catch(e){}}
     else console.warn("Traçat",l.id,"no trobat a OpenStreetMap — es manté recte");}};
-  await worker();declutter();
+  await worker();snapStops();declutter();
   busy(-1);
 }
+
+// ---------- MANRESA URBAN BUS (OpenStreetMap routes + stops) ----------
+const MB_BBOX="(41.695,1.785,41.765,1.880)";
+const MB_COLORS=["#e58f8f","#8fb8e5","#9fd18f","#e5c58f","#b79fe0","#8fd8cf","#e5a3c8","#c8c08f","#a3b0c0"];
+async function loadManresaBus(){
+  let data=null;
+  try{const c=JSON.parse(localStorage.getItem("endavant-mbus")||"null");if(c&&Date.now()-c.t<7*864e5)data=c.d;}catch(e){}
+  if(!data){
+    const q=`[out:json][timeout:60];rel[type=route][route=bus]${MB_BBOX}->.all;(rel.all[network~"Manresa",i];rel.all[operator~"Manresa",i];rel.all[name~"^(Bus urb|L[0-9]|Línia [0-9])",i];)->.r;.r out geom;`;
+    for(let a=0;a<4&&!data;a++){
+      try{const r=await fetch(WORKER+"/osm?data="+encodeURIComponent(q));
+        if(!r.ok){await new Promise(t=>setTimeout(t,2500*(a+1)));continue;}
+        const j=await r.json(),lines={};
+        (j.elements||[]).forEach(rel=>{
+          const t=rel.tags||{},ref=(t.ref||"").trim();if(!ref)return;
+          const L=lines[ref]??={ref,name:t.name||"",colour:t.colour,ways:{},stops:[]};
+          (rel.members||[]).forEach(m=>{
+            if(m.type==="way"&&Array.isArray(m.geometry)&&!/platform/.test(m.role||""))
+              L.ways[m.ref]=m.geometry.filter(p=>p&&p.lat!=null).map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)]);
+            else if(m.type==="node"&&/stop|platform/.test(m.role||"")&&m.lat!=null)
+              L.stops.push({id:m.ref,ll:[+m.lat.toFixed(5),+m.lon.toFixed(5)]});
+          });
+        });
+        const ids=[...new Set(Object.values(lines).flatMap(l=>l.stops.map(s=>s.id)))];
+        const names={};
+        if(ids.length){
+          const r2=await fetch(WORKER+"/osm?data="+encodeURIComponent(`[out:json][timeout:60];node(id:${ids.join(",")});out tags;`));
+          if(r2.ok)((await r2.json()).elements||[]).forEach(n=>names[n.id]=(n.tags&&n.tags.name)||"");
+        }
+        Object.values(lines).forEach(l=>l.stops.forEach(s=>s.name=names[s.id]||"Parada"));
+        data=Object.values(lines).map(l=>({...l,ways:Object.values(l.ways)}));
+        try{localStorage.setItem("endavant-mbus",JSON.stringify({t:Date.now(),d:data}))}catch(e){}
+      }catch(e){console.warn("Bus Manresa",e);}
+    }
+  }
+  if(!data||!data.length){console.warn("Bus urbà de Manresa no trobat a OpenStreetMap");return;}
+  data.sort((a,b)=>a.ref.localeCompare(b.ref,"ca",{numeric:true})).forEach((d,i)=>{
+    const id="M"+d.ref.replace(/^L/i,"");if(lineById[id])return;
+    const seq=[];d.stops.forEach(s=>{const k="mb"+norm(s.name).replace(/ /g,"_");
+      if(!MBS[k])MBS[k]={name:s.name,ll:s.ll};if(seq[seq.length-1]!==k)seq.push(k);});
+    const c=d.colour&&/^#?[0-9a-f]{6}$/i.test(d.colour)?(d.colour[0]==="#"?d.colour:"#"+d.colour):MB_COLORS[i%MB_COLORS.length];
+    addLine({id,op:"mbus",c,n:d.name||("Línia "+d.ref),s:seq,geo:chainWays(d.ways).map(w=>smooth(w)),order:i});
+    lineById[id].layer.setStyle({weight:3});lineById[id].casing.setStyle({weight:6});
+  });
+  Object.keys(MBS).forEach(k=>{
+    if(stationMarkers[k])return;
+    const m=L.circleMarker(MBS[k].ll,{pane:"stops",radius:3.5,weight:1.4,fillOpacity:1,...stopStyle(k)});
+    m.bindTooltip(MBS[k].name,{direction:"top",offset:[0,-8],className:"tip"});
+    m.on("click",e=>{L.DomEvent.stopPropagation(e);show({t:"st",id:k})});
+    stationMarkers[k]=m;
+  });
+  restyleStops();syncMetro();declutter();buildIndex();GRAPH=null;
+}
+
+// ---------- ROUTE PLANNER (engine only; UI calls Endavant.route) ----------
+const SPEED={rod:70,fgc:55,tmb:32,mbus:16,walk:4.5};
+const DWELL={rod:1,fgc:.7,tmb:.5,mbus:.4};
+const TRANSFER_MIN=5,WALK_MAX=500;
+function stopLL(k){return k.startsWith("mb")?MBS[k]&&MBS[k].ll:MS[k]?MS[k].ll:S[k]?[S[k][1],S[k][0]]:null;}
+function buildGraph(){
+  const G={},edge=(a,b,min,mode,line)=>((G[a]??=[]).push({to:b,min,mode,line}));
+  Object.values(lineById).forEach(l=>{
+    const s=l.s.map(res).filter(k=>stopLL(k));
+    for(let i=0;i<s.length-1;i++){
+      const km=dist(stopLL(s[i]),stopLL(s[i+1]))/1000*1.15, min=km/SPEED[l.op]*60+DWELL[l.op];
+      edge(s[i],s[i+1],min,"ride",l.id);edge(s[i+1],s[i],min,"ride",l.id);
+    }
+  });
+  const ks=Object.keys(G);
+  for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++){
+    const d=dist(stopLL(ks[i]),stopLL(ks[j]));
+    if(d<=WALK_MAX){const min=d*1.3/1000/SPEED.walk*60;edge(ks[i],ks[j],min,"walk");edge(ks[j],ks[i],min,"walk");}
+  }
+  return G;
+}
+let GRAPH=null;
+function nearestStops(ll,n=4,maxM=1500){
+  return Object.keys(GRAPH).map(k=>({k,d:dist(ll,stopLL(k))})).filter(x=>x.d<=maxM).sort((a,b)=>a.d-b.d).slice(0,n);
+}
+function planRoute(fromLL,toLL){
+  GRAPH??=buildGraph();
+  const starts=nearestStops(fromLL),ends=new Map(nearestStops(toLL).map(x=>[x.k,x.d]));
+  if(!starts.length||!ends.size)return null;
+  const H=[],push=x=>{H.push(x);let i=H.length-1;while(i){const p=(i-1)>>1;if(H[p].c<=H[i].c)break;[H[p],H[i]]=[H[i],H[p]];i=p;}},
+    pop=()=>{const t=H[0],l=H.pop();if(H.length){H[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<H.length&&H[a].c<H[m].c)m=a;if(b<H.length&&H[b].c<H[m].c)m=b;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m;}}return t;};
+  const best={},prev={};
+  starts.forEach(s=>{const c=s.d*1.3/1000/SPEED.walk*60,key=s.k+"|";best[key]=c;push({c,k:s.k,line:null,key});});
+  let goal=null;
+  while(H.length){
+    const u=pop();if(u.c>best[u.key])continue;
+    if(ends.has(u.k)){const tot=u.c+ends.get(u.k)*1.3/1000/SPEED.walk*60;if(!goal||tot<goal.c)goal={c:tot,key:u.key};}
+    if(goal&&u.c>goal.c)break;
+    (GRAPH[u.k]||[]).forEach(e=>{
+      const line=e.mode==="ride"?e.line:null;
+      const pen=e.mode==="ride"&&u.line!==e.line?TRANSFER_MIN:0;
+      const c=u.c+e.min+pen,key=e.to+"|"+(line||"");
+      if(c<(best[key]??Infinity)){best[key]=c;prev[key]={key:u.key,e};push({c,k:e.to,line,key});}
+    });
+  }
+  if(!goal)return null;
+  const steps=[];for(let k=goal.key;prev[k];k=prev[k].key)steps.unshift({from:prev[k].key.split("|")[0],...prev[k].e});
+  const legs=[];
+  steps.forEach(s=>{const last=legs[legs.length-1],id=s.mode==="ride"?s.line:"walk";
+    if(last&&last.id===id){last.to=s.to;last.min+=s.min;last.stops.push(s.to);}
+    else legs.push({mode:s.mode,id,line:s.line?lineById[s.line]:null,from:s.from,to:s.to,min:s.min,stops:[s.from,s.to]});});
+  return {min:Math.round(goal.c),transfers:legs.filter(l=>l.mode==="ride").length-1,legs:legs.map(l=>({...l,min:Math.round(l.min),fromName:nm(l.from),toName:nm(l.to)}))};
+}
+async function legDeparture(leg,afterMs=Date.now()){
+  if(leg.mode!=="ride")return null;
+  const op=leg.line.op,ops=op==="rod"||op==="fgc"?["rod","fgc"]:[op];
+  const rows=await ttDeps(stopLL(leg.from),ops,op==="mbus"?80:450,4);
+  const m=rows.filter(r=>r.ms>=afterMs&&String(r.line).toUpperCase().startsWith(leg.line.id.replace(/^M/,"L").toUpperCase().slice(0,2))).sort((a,b)=>a.ms-b.ms);
+  return m[0]||null;
+}
+window.Endavant={
+  route:(from,to)=>planRoute(from,to),
+  departure:legDeparture,
+  stops:()=>Object.keys(GRAPH??=buildGraph()).map(k=>({id:k,name:nm(k),ll:stopLL(k)})),
+  resetGraph:()=>{GRAPH=null;}
+};
 pending=0;document.body.classList.remove("loading");
 loadMetro();loadTracks();loadBus();loadTrains();setInterval(loadTrains,20000);
+setTimeout(loadManresaBus,1500);
 
-// ---------- HIGHLIGHT (fades, never hides) ----------
-let openState=null,hlIds=null;
+// ---------- HIGHLIGHT ----------
 const DIM=.22;
 function highlight(ids,sel){
   hlIds=ids;
   Object.values(lineById).forEach(l=>{
     const on=!ids||ids.includes(l.id);
     l.layer.setStyle({opacity:on?1:DIM});l.casing.setStyle({opacity:on?.9:DIM*.5});
-    if(ids&&on)l.layer.bringToFront();
+    if(ids&&on&&map.hasLayer(l.layer))l.layer.bringToFront();
   });
   hlSet=ids?new Set(ids.flatMap(i=>lineById[i]?lineById[i].s:[])):null;
   Object.entries(stationMarkers).forEach(([n,m])=>{
@@ -375,13 +544,13 @@ function buildIndex(){
   index=[
     ...Object.keys(S).map(s=>add({t:"st",id:s,name:s,sub:[...new Set((linesAt[s]||[]).map(i=>OP[lineById[i].op]))].join(" · ")},3)),
     ...Object.keys(MS).filter(k=>!alias[k]).map(k=>add({t:"st",id:k,name:MS[k].name,sub:OP.tmb},2.5)),
+    ...Object.keys(MBS).map(k=>add({t:"st",id:k,name:MBS[k].name,alt:"Manresa",sub:OP.mbus},1.5)),
     ...Object.values(lineById).map(l=>add({t:"ln",id:l.id,name:l.id,alt:l.n,sub:l.n+" · "+OP[l.op]},3)),
     ...Object.values(BUS).map(b=>add({t:"bl",id:b.code,name:b.id,alt:b.n,sub:b.n+" · Bus"},1.5)),
     ...Object.entries(BSTOP).map(([c,s])=>add({t:"bs",id:c,name:s.name,alt:c,sub:"Parada de bus · "+c},0)),
   ];
 }
 buildIndex();
-// edit distance with an early exit once it passes max
 function lev(a,b,max){
   if(Math.abs(a.length-b.length)>max)return max+1;
   let prev=Array.from({length:b.length+1},(_,i)=>i);
@@ -389,7 +558,7 @@ function lev(a,b,max){
     const cur=[i];let lo=i;
     for(let j=1;j<=b.length;j++){
       cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
-      if(a[i-1]===b[j-2]&&a[i-2]===b[j-1]&&i>1&&j>1)cur[j]=Math.min(cur[j],prev[j-2]+1); // swapped letters
+      if(a[i-1]===b[j-2]&&a[i-2]===b[j-1]&&i>1&&j>1)cur[j]=Math.min(cur[j],prev[j-2]+1);
       if(cur[j]<lo)lo=cur[j];
     }
     if(lo>max)return max+1;prev=cur;
@@ -425,8 +594,8 @@ function find(v){
 const NEAR_ITEM={t:"near",id:"",name:"Parades a prop meu",sub:"Fa servir la teva ubicació"};
 function legendHTML(){
   const grp=op=>Object.values(lineById).filter(l=>l.op===op&&!["MON","NUR"].includes(l.id)).sort((a,b)=>(a.order||0)-(b.order||0));
-  const names={rod:"Rodalies",fgc:"FGC",tmb:"Metro"};
-  return `<div class="item" data-near="1" style="margin-top:var(--s-2)"><div><div class="nm">${NEAR_ITEM.name}</div><div class="sub">${NEAR_ITEM.sub}</div></div></div><div class="legend">${["rod","fgc","tmb"].filter(op=>grp(op).length).map(op=>`<h4>${names[op]}</h4><div class="row">${grp(op).map(l=>chip(l.id)).join("")}</div>`).join("")}</div>`;
+  const names={rod:"Rodalies",fgc:"FGC",tmb:"Metro",mbus:"Bus urbà · Manresa"};
+  return `<div class="item" data-near="1" style="margin-top:var(--s-2)"><div><div class="nm">${NEAR_ITEM.name}</div><div class="sub">${NEAR_ITEM.sub}</div></div></div><div class="legend">${["rod","fgc","tmb","mbus"].filter(op=>grp(op).length).map(op=>`<h4>${names[op]}</h4><div class="row">${grp(op).map(l=>chip(l.id)).join("")}</div>`).join("")}</div>`;
 }
 function rowChips(r){
   if(r.t==="ln")return chip(r.id);
@@ -464,11 +633,7 @@ popWrap.addEventListener("mousedown",e=>{
 });
 q.addEventListener("blur",()=>setTimeout(hidePop,120));
 function pick(r,inPanel){if(!r)return;hidePop();(inPanel?nav:show)({t:r.t,id:r.id});}
-function clearQuery(){q.value="";results=[];syncText();renderPop();recenter();}
-
-// ---------- RECENTER ----------
-function recenter(){map.flyToBounds(CAT_BOUNDS,{padding:[30,30],duration:.8});}
-document.getElementById("recenter").onclick=e=>{e.stopPropagation();recenter();};
+function clearQuery(){q.value="";results=[];syncText();renderPop();if(openState)closeSide();}
 
 // ---------- DEVICE LOCATION ----------
 let me=null,meAcc=null,meLL=null,meWatch=null;
@@ -492,7 +657,6 @@ function getLocation(){
   if(!navigator.geolocation)return Promise.reject(new Error("no geo"));
   return new Promise((ok,no)=>{meWaiters.push({ok,no});startLocation();});
 }
-// show the dot straight away only if permission was already given (no prompt on load)
 if(navigator.permissions&&navigator.permissions.query)
   navigator.permissions.query({name:"geolocation"}).then(s=>{if(s.state==="granted")startLocation();}).catch(()=>{});
 
@@ -513,7 +677,7 @@ function renderDeps(box,rows,emptyMsg){
 }
 const fmtClock=ms=>{const d=new Date(ms);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");};
 
-// ---------- SCHEDULED TIMETABLES (/tt, built nightly from GTFS) ----------
+// ---------- SCHEDULED TIMETABLES ----------
 let ttIndex=null,ttCal=null;
 const ttFiles={};
 async function ttLoad(){
@@ -537,7 +701,6 @@ async function ttDeps(ll,ops,maxM=350,horizonH=3){
   await Promise.all(hits.map(async([op,f])=>{
     const k=op+"/"+f;
     if(!ttFiles[k]){try{const r=await fetch("/tt/"+k+".json");ttFiles[k]=r.ok?await r.json():[];}catch(e){ttFiles[k]=[];}}
-    // yesterday's service runs past midnight (times > 24:00)
     [-1,0].forEach(off=>{
       const day=new Date();day.setDate(day.getDate()+off);day.setHours(0,0,0,0);
       const key=ymdLocal(day),cal=ttCal[op]||[];
@@ -550,7 +713,6 @@ async function ttDeps(ll,ops,maxM=350,horizonH=3){
   }));
   return rows;
 }
-// live wins: drop scheduled rows for any line+destination that already has live times
 const mergeDeps=(live,sched)=>{const has=new Set(live.map(x=>x.line+"|"+x.dest));return live.concat(sched.filter(x=>!has.has(x.line+"|"+x.dest)));};
 const toMs=t=>{t=+t;if(!isFinite(t))return null;if(t>1e12)return t;if(t>1e9)return t*1000;return Date.now()+t*1000;};
 async function metroLive(codes,token,ll){
@@ -590,12 +752,14 @@ function show(v){stack=[];render(v);}
 function nav(v){if(cur)stack.push(cur);render(v);}
 function back(){const v=stack.pop();if(v)render(v);}
 function render(v){
+  if(!openState)homeView={c:map.getCenter(),z:map.getZoom()};
   stopLive();temp.clearLayers();viewToken++;
   cur=v;openState=v.t;document.body.classList.add("open");hidePop();side.scrollTop=0;
   ({st:viewStation,ln:viewLine,bl:viewBusLine,bs:viewBusStop,res:viewResults,near:viewNear})[v.t](v.id);
   const b=side.querySelector(".back");if(b)b.onclick=back;
 }
-function closeSide(){stopLive();temp.clearLayers();cur=null;stack=[];openState=null;document.body.classList.remove("open");highlight(null);syncText();}
+function closeSide(){stopLive();temp.clearLayers();cur=null;stack=[];openState=null;document.body.classList.remove("open");highlight(null);syncText();
+  if(homeView){map.flyTo(homeView.c,homeView.z,{duration:.8});homeView=null;}}
 const head=pill=>`<div class="head">${stack.length?`<button class="back" aria-label="Enrere"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>`:""}<span class="pill">${pill}</span></div>`;
 const liveH=t=>`<h5>${t} <span class="liveTag"><i></i>En directe</span></h5><div id="deps"><div class="depNote">Carregant…</div></div>`;
 const closeBtn=document.getElementById("close");
@@ -613,15 +777,15 @@ function viewResults(v){
 function viewStation(k){
   k=res(k);const name=nm(k),codes=codesOf(k),ids=linesAt[k]||[];
   q.value=name;syncText();highlight(ids,k);
-  const rail=!!S[k];
+  const rail=!!S[k],mb=!!MBS[k],sch=rail||mb;
   side.innerHTML=`${head("Estació")}<h2>${escH(name)}</h2><div class="meta">${[...new Set(ids.map(i=>OP[lineById[i].op]))].join(" · ")}</div>
   ${codes?liveH(rail?"Metro · properes sortides":"Properes sortides"):""}
-  ${rail?`<h5>${codes? "Tren · properes sortides":"Properes sortides"} <span class="schTag">Programat</span></h5><div id="tdeps"><div class="depNote">Carregant…</div></div>`:""}
+  ${sch?`<h5>${codes?"Tren · properes sortides":"Properes sortides"} <span class="schTag">Programat</span></h5><div id="tdeps"><div class="depNote">Carregant…</div></div>`:""}
   <h5>Línies</h5>${ids.map(i=>{const l=lineById[i];return `<div class="lineRow" data-line="${i}">${chip(i)}<div><div class="t">${escH(l.n)}</div><div class="o">${OP[l.op]}</div></div></div>`}).join("")}`;
   side.querySelectorAll(".lineRow").forEach(r=>r.onclick=()=>nav({t:"ln",id:r.dataset.line}));
   const tk=viewToken;
   if(codes)startLive(()=>metroLive(codes,tk,llOf(k)));
-  if(rail)railSched(llOf(k),tk);
+  if(rail)railSched(llOf(k),tk);else if(mb)railSched(llOf(k),tk,["mbus"],80);
   const [lat,lon]=llOf(k);
   fly(L.latLng(lat,lon).toBounds(rail?2500:800),Math.max(map.getZoom(),rail?13:15));
 }
@@ -687,12 +851,11 @@ function viewBusStop(code){
   const tk=viewToken;startLive(()=>busLive(code,tk,s&&s.ll));
 }
 
-// rail stations: scheduled Rodalies + FGC departures (no live per-station feed yet)
-async function railSched(ll,token){
+async function railSched(ll,token,ops=["rod","fgc"],maxM=450){
   const run=async()=>{
     const box=document.getElementById("tdeps");if(!box||token!==viewToken)return;
-    const rows=await ttDeps(ll,["rod","fgc"],450,4);
-    if(token===viewToken)renderDeps(box,rows,ttIndex? "No hi ha sortides programades les properes hores.":"Els horaris encara no estan disponibles.");
+    const rows=await ttDeps(ll,ops,maxM,4);
+    if(token===viewToken)renderDeps(box,rows,ttIndex?"No hi ha sortides programades les properes hores.":"Els horaris encara no estan disponibles.");
   };
   run();const iv=setInterval(()=>{if(token!==viewToken){clearInterval(iv);return;}run();},60000);
 }
