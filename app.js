@@ -1,5 +1,4 @@
 const WORKER = "https://endavant-relay.bdywtry5wm.workers.dev";
-// MapLibre engine
 
 const S = {
 "Barcelona-Sants":[2.140,41.379],"Passeig de Gràcia":[2.165,41.392],"Plaça de Catalunya":[2.170,41.387],"Arc de Triomf":[2.181,41.391],"El Clot-Aragó":[2.187,41.408],"Sant Andreu Comtal":[2.190,41.436],"Plaça d'Espanya":[2.149,41.375],
@@ -49,7 +48,10 @@ const nm=k=>MS[k]?MS[k].name:MBS[k]?MBS[k].name:k;
 const llOf=k=>MS[k]?MS[k].ll:MBS[k]?MBS[k].ll:[S[k][1],S[k][0]];
 const codesOf=k=>MS[k]?MS[k].codes:metroCodes[k];
 const escH=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const dist=(a,b)=>map.distance(a,b);
+const R_=Math.PI/180;
+const dist=(a,b)=>{a=Array.isArray(a)?a:[a.lat,a.lng];b=Array.isArray(b)?b:[b.lat,b.lng];
+  const dLa=(b[0]-a[0])*R_,dLo=(b[1]-a[1])*R_,h=Math.sin(dLa/2)**2+Math.cos(a[0]*R_)*Math.cos(b[0]*R_)*Math.sin(dLo/2)**2;
+  return 12742000*Math.asin(Math.sqrt(h));};
 
 // ---------- LOADING ----------
 let pending=0;
@@ -64,56 +66,130 @@ addEventListener("resize",checkFS);document.addEventListener("fullscreenchange",
 const darkMQ=matchMedia("(prefers-color-scheme: dark)");
 let isSat=true;
 const casingColor=()=>isSat?"#111":(darkMQ.matches?"#1b1d1f":"#fff");
+// stops take their line's colour; interchanges stay neutral (white, ink ring)
 const stopStyle=k=>{
   const ids=(k&&linesAt[k])||[], dk=darkMQ.matches;
   if(ids.length===1&&lineById[ids[0]])return {color:casingColor(),fillColor:lineById[ids[0]].c};
   return dk?{color:"#0e1011",fillColor:"#f0f1ef"}:{color:"#16191b",fillColor:"#fff"};
 };
+// trains: glass-white body with a ring in the line colour
 const trainStyle=line=>({color:lineColor(line),weight:2.5,fillColor:"#fff",fillOpacity:.88,radius:6});
+const ll2=p=>[p[1],p[0]];
 
-// ---------- MAP ----------
-const CAT_BOUNDS=[[40.5,0.15],[42.9,3.35]];
-const map=L.map("map",{zoomControl:false,attributionControl:false,minZoom:7,maxZoom:18,
-  maxBounds:[[39.8,-0.6],[43.5,4.2]],maxBoundsViscosity:.8,
-  zoomSnap:.25,zoomDelta:1,wheelPxPerZoomLevel:45,wheelDebounceTime:20,zoomAnimationThreshold:6});
-map.fitBounds(CAT_BOUNDS,{padding:[30,30]});
-map.createPane("lines").style.zIndex=410;
-const labelsPane=map.createPane("labels");labelsPane.style.zIndex=415;labelsPane.style.pointerEvents="none";
-map.createPane("stops").style.zIndex=420;
-map.createPane("trains").style.zIndex=430;
-
-const RETINA=L. Browser.retina;
-document.documentElement.style.setProperty("--tile",(RETINA?128:256)+.5+"px");
-const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/";
-const B=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:3,updateWhenZooming:true,updateWhenIdle:false,detectRetina:true,className:"rt",...o});
-const N=(p,o={})=>L.tileLayer(ESRI+p+"/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,keepBuffer:3,updateWhenZooming:true,updateWhenIdle:false,pane:"labels",className:"lb",...o});
-const C=(s,o={})=>L.tileLayer(`https://{s}.basemaps.cartocdn.com/${s}/{z}/{x}/{y}{r}.png`,{subdomains:"abcd",maxZoom:20,maxNativeZoom:20,keepBuffer:3,updateWhenZooming:true,updateWhenIdle:false,className:"lb",...o});
-const layers={
-  light:[C("light_nolabels"),C("light_only_labels",{pane:"labels"})],
-  dark:[C("dark_nolabels"),C("dark_only_labels",{pane:"labels"})],
-  sat:[B("World_Imagery",{maxNativeZoom:19}),N("Reference/World_Boundaries_and_Places",{maxNativeZoom:19})]
-};
-function refreshBase(){
-  const theme=darkMQ.matches?"dark":"light", want=isSat?"sat":theme;
-  ["light","dark","sat"].forEach(k=>{
-    const keep=k==="sat"||k===theme;
-    layers[k].forEach(l=>{
-      if(keep&&!map.hasLayer(l))l.addTo(map);
-      if(!keep&&map.hasLayer(l))map.removeLayer(l);
-      l.setOpacity(k===want?1:0);
-      if(k===want)l.bringToFront();
-    });
-  });
-  Object.values(lineById).forEach(l=>l.casing&&l.casing.setStyle({color:casingColor()}));
-  restyleStops();
+// ---------- tiny geometry helpers (keep the old call sites working) ----------
+class Bnds{
+  constructor(arr=[]){this.s=90;this.w=180;this.n=-90;this.e=-180;arr.forEach(p=>this.extend(p));}
+  extend(p){if(p instanceof Bnds){if(p.isValid()){this.extend([p.s,p.w]);this.extend([p.n,p.e]);}return this;}
+    const [la,lo]=Array.isArray(p)?p:[p.lat,p.lng];this.s=Math.min(this.s,la);this.n=Math.max(this.n,la);this.w=Math.min(this.w,lo);this.e=Math.max(this.e,lo);return this;}
+  isValid(){return this.s<=this.n;}
+  pad(r){const dy=(this.n-this.s)*r,dx=(this.e-this.w)*r;const b=new Bnds();b.s=this.s-dy;b.n=this.n+dy;b.w=this.w-dx;b.e=this.e+dx;return b;}
+  ml(){return [[this.w,this.s],[this.e,this.n]];}
 }
-let idleT=null;
-map.on("zoomstart",()=>{clearTimeout(idleT);const hid=isSat?(darkMQ.matches?"dark":"light"):"sat";layers[hid].forEach(l=>map.hasLayer(l)&&map.removeLayer(l));});
-map.on("moveend",()=>{clearTimeout(idleT);idleT=setTimeout(refreshBase,900);});
-function restyleStops(){Object.entries(stationMarkers).forEach(([k,m])=>m.setStyle(stopStyle(k)));}
+const L={
+  latLng:(la,lo)=>({lat:la,lng:lo,toBounds:m=>{const dy=m/2/111320,dx=dy/Math.cos(la*R_);return new Bnds([[la-dy,lo-dx],[la+dy,lo+dx]]);}}),
+  latLngBounds:a=>new Bnds(a),
+  layerGroup:()=>({addTo(){return this;},clearLayers(){clearTemp();}}),
+};
+
+// ---------- MAP (MapLibre GL, vector) ----------
+const CAT_BOUNDS=[[0.15,40.5],[3.35,42.9]];
+const map=new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/positron",
+  bounds:CAT_BOUNDS,fitBoundsOptions:{padding:30},minZoom:6.5,maxZoom:18.5,
+  maxBounds:[[-0.6,39.8],[4.2,43.5]],attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,fadeDuration:150});
+map.touchZoomRotate.disableRotation();
+let READY=false;
+const ESRI_SAT="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+// quiet palette, tuned to the glass UI
+const PAL={
+  light:{bg:"#e4e4e2",land:"#e9e9e6",green:"#dfe3db",water:"#cdd5d8",road:"#f6f6f4",road2:"#d9d9d5",bld:"#dcdcd8",bnd:"#b9bec0",txt:"#6f777a",halo:"#e9e9e6"},
+  dark:{bg:"#1b1d1f",land:"#1f2224",green:"#1f2523",water:"#13181b",road:"#2c3033",road2:"#25292b",bld:"#24282a",bnd:"#3d4346",txt:"#8a9295",halo:"#1b1d1f"},
+  sat:{txt:"#f0f1ef",halo:"rgba(0,0,0,.65)"}
+};
+function setP(id,k,v){try{map.setPaintProperty(id,k,v);}catch(e){}}
+function styleBase(){
+  if(!READY)return;
+  const dk=darkMQ.matches,P=PAL[dk?"dark":"light"],T=isSat?PAL.sat:P;
+  map.getStyle().layers.forEach(l=>{
+    const id=l.id;if(id.startsWith("e-"))return;
+    if(l.type==="background")setP(id,"background-color",P.bg);
+    else if(l.type==="fill"){
+      setP(id,"fill-color",/water|ocean|lake|river/.test(id)?P.water:/park|wood|forest|grass|green|landcover|landuse/.test(id)?P.green:/building/.test(id)? P.bld:P.land);
+      setP(id,"fill-outline-color","rgba(0,0,0,0)");}
+    else if(l.type==="line"){
+      if(/water|river|stream|canal/.test(id))setP(id,"line-color",P.water);
+      else if(/boundary|admin/.test(id))setP(id,"line-color",P.bnd);
+      else if(/rail/.test(id))setP(id,"line-opacity",0); // our lines are the rail
+      else setP(id,"line-color",/minor|service|track|path/.test(id)?P.road2:P.road);
+    }
+    else if(l.type==="symbol"){setP(id,"text-color",T.txt);setP(id,"text-halo-color",T.halo);setP(id,"text-halo-width",1.2);setP(id,"icon-opacity",isSat?0:.6);}
+  });
+  setP("e-sat","raster-opacity",isSat?1:0);
+  const cas=casingColor();["e-l-case","e-mb-case","e-mbh-case","e-tmp-case"].forEach(id=>setP(id,"line-color",cas));
+}
+function refreshBase(){styleBase();restyleStops();}
 darkMQ.addEventListener("change",refreshBase);
 function setBase(s){isSat=s;positionThumb();refreshBase();}
 
+// ---------- sources & layers ----------
+const W=w=>["interpolate",["linear"],["zoom"],7,["*",w,.55],11,w,16,["*",w,1.7]];
+const DIMX=(on,off)=>["case",["boolean",["feature-state","dim"],false],off,on];
+function firstSymbol(){const l=map.getStyle().layers.find(x=>x.type==="symbol");return l&&l.id;}
+function addLayers(){
+  const src=(id,o={})=>map.addSource(id,{type:"geojson",data:{type:"FeatureCollection",features:[]},...o});
+  map.addSource("sat",{type:"raster",tiles:[ESRI_SAT],tileSize:256,maxzoom:19});
+  map.addLayer({id:"e-sat",type:"raster",source:"sat",paint:{"raster-opacity":isSat?1:0,"raster-opacity-transition":{duration:400},"raster-fade-duration":150}},firstSymbol());
+  src("lines",{promoteId:"id"});src("stops",{promoteId:"k"});src("trains",{promoteId:"id"});src("tmpl");src("tmps");
+  const lineL=(id,filter,cw,minzoom)=>{
+    map.addLayer({id:id+"-case",type:"line",source:"lines",filter,minzoom:minzoom||0,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":casingColor(),"line-width":W(["get",cw]),"line-opacity":DIMX(.9,.11)}});
+    map.addLayer({id,type:"line",source:"lines",filter,minzoom:minzoom||0,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["get","c"],"line-width":W(["get","w"]),"line-opacity":DIMX(1,.22)}});
+  };
+  lineL("e-l",["!=",["get","op"],"mbus"],"cw");
+  lineL("e-mb",["==",["get","op"],"mbus"],"cw",MB_LINE_Z);
+  lineL("e-mbh",["in",["get","id"],["literal",[]]],"cw");
+  map.addLayer({id:"e-tmp-case",type:"line",source:"tmpl",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":casingColor(),"line-width":W(7)}});
+  map.addLayer({id:"e-tmp",type:"line",source:"tmpl",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["get","c"],"line-width":W(4)}});
+  const stopL=(id,filter,minzoom)=>map.addLayer({id,type:"circle",source:"stops",filter,minzoom,paint:{
+    "circle-radius":["interpolate",["linear"],["zoom"],9,["*",["get","r"],.8],14,["get","r"],17,["*",["get","r"],1.5]],
+    "circle-color":["get","fill"],"circle-stroke-color":["get","ring"],
+    "circle-stroke-width":["case",["boolean",["feature-state","sel"],false],3,["get","sw"]],
+    "circle-opacity":DIMX(1,.22),"circle-stroke-opacity":DIMX(1,.22)}});
+  stopL("e-s-rail",["==",["get","kind"],"rail"],STOP_Z);
+  stopL("e-s-metro",["==",["get","kind"],"metro"],METRO_Z);
+  stopL("e-s-mb",["==",["get","kind"],"mb"],MB_Z);
+  stopL("e-s-hl",["in",["get","k"],["literal",[]]],0);
+  map.addLayer({id:"e-tmp-s",type:"circle",source:"tmps",paint:{"circle-radius":["coalesce",["get","r"],3.5],"circle-color":["get","c"],"circle-stroke-color":casingColor(),"circle-stroke-width":["coalesce",["get","sw"],1.5]}});
+  map.addLayer({id:"e-trains",type:"circle",source:"trains",paint:{"circle-radius":["interpolate",["linear"],["zoom"],8,4,14,6.5],"circle-color":"#fff",
+    "circle-stroke-color":["get","c"],"circle-stroke-width":2.5,"circle-opacity":["case",["get","dim"],.2,.9],"circle-stroke-opacity":["case",["get","dim"],.25,1]}});
+}
+const setData=(id,features)=>{const s=map.getSource(id);if(s)s.setData({type:"FeatureCollection",features});};
+let rafL=0,rafS=0;
+const queueLines=()=>{if(!rafL)rafL=requestAnimationFrame(()=>{rafL=0;if(READY)setData("lines",lineFeatures());if(hlIds)applyHL();});};
+const queueStops=()=>{if(!rafS)rafS=requestAnimationFrame(()=>{rafS=0;if(READY)setData("stops",stopFeatures());if(hlIds)applyHL();});};
+function clearTemp(){if(READY){setData("tmpl",[]);setData("tmps",[]);}}
+
+// ---------- tooltip ----------
+const tip=new maplibregl.Popup({closeButton:false,closeOnClick:false,className:"tipPop",offset:12,maxWidth:"320px"});
+const INTERACTIVE=["e-trains","e-s-hl","e-s-mb","e-s-metro","e-s-rail","e-l","e-mb","e-mbh"];
+function hover(layer,text,enter,leave){
+  map.on("mousemove",layer,e=>{const f=e.features[0];map.getCanvas().style.cursor="pointer";tip.setLngLat(e.lngLat).setHTML(escH(text(f.properties))).addTo(map);enter&&enter(f.properties);});
+  map.on("mouseleave",layer,()=>{map.getCanvas().style.cursor="";tip.remove();leave&&leave();});
+}
+function wireEvents(){
+  ["e-l","e-mb","e-mbh"].forEach(id=>hover(id,p=>p.id+" · "+p.n,p=>!openState&&hlIds?.[0]!==p.id&&highlight([p.id]),()=>!openState&&highlight(null)));
+  ["e-s-rail","e-s-metro","e-s-mb","e-s-hl"].forEach(id=>hover(id,p=>p.name));
+  hover("e-tmp-s",p=>p.name);
+  hover("e-trains",p=>p.tip);
+  map.on("click",e=>{
+    const f=map.queryRenderedFeatures(e.point,{layers:[...INTERACTIVE,"e-tmp-s"]})[0];
+    if(!f){if(openState)closeSide();return;}
+    const p=f.properties,id=f.layer.id;
+    if(id==="e-trains"){if(lineById[p.line])show({t:"ln",id:p.line});}
+    else if(id==="e-tmp-s")nav({t:"bs",id:p.code});
+    else if(id.startsWith("e-s-"))show({t:"st",id:p.k});
+    else show({t:"ln",id:p.id});
+  });
+}
 // ---------- TOGGLE ----------
 const tg=document.getElementById("toggle"),thumb=document.getElementById("thumb");
 const travel=()=>oMap.offsetWidth;
@@ -140,65 +216,41 @@ document.addEventListener("click",e=>{if(!about.contains(e.target)&&!infoBtn.con
 
 // ---------- LINES & STATIONS ----------
 const trains={};
-refreshBase();
+const SNAP={}; // stop key -> [lat,lon] snapped onto its line
+const normWays=g=>!g||!g.length?null:(typeof g[0][0]==="number"?[g]:g);
+function bboxOf(ways){const b=new Bnds();(ways||[]).forEach(w=>w.forEach(p=>b.extend(p)));return b;}
 function addLine(l){
   lineById[l.id]=l;if(l.op!=="tmb")l.light=1;
-  const pts=l.s.filter(s=>S[s]).map(s=>[S[s][1],S[s][0]]);
   l.s.forEach(s=>(linesAt[s]??=[]).includes(l.id)||linesAt[s].push(l.id));
-  l.casing=L.polyline(l.geo||pts,{pane:"lines",color:casingColor(),weight:8,opacity:.9,interactive:false}).addTo(map);
-  l.layer=L.polyline(l.geo||pts,{pane:"lines",color:l.c,weight:l.op==="rod"?5:4,opacity:1,lineCap:"round",lineJoin:"round"}).addTo(map);
-  l.layer.bindTooltip(l.id+" · "+l.n,{sticky:true,className:"tip",direction:"top",offset:[0,-8]});
-  l.layer.on("mouseover",()=>!openState&&highlight([l.id]));
-  l.layer.on("mouseout",()=>!openState&&highlight(null));
-  l.layer.on("click",e=>{L.DomEvent.stopPropagation(e);show({t:"ln",id:l.id})});
+  l.geo=normWays(l.geo);
+  l.w=l.op==="rod"?5:l.op==="mbus"?3:4;l.cw=l.w+3;
+  l.layer={getBounds:()=>bboxOf(l.geo||[l.s.filter(s=>S[s]).map(s=>[S[s][1],S[s][0]])])};
+  queueLines();queueStops();
 }
-function addStation(name){
-  if(stationMarkers[name])return;
-  const [lon,lat]=S[name],maj=MAJOR.has(name);
-  const m=L.circleMarker([lat,lon],{pane:"stops",radius:maj?6:4.5,weight:maj?2.2:1.6,fillOpacity:1,...stopStyle(name)}).addTo(map);
-  m.bindTooltip(name,{direction:"top",offset:[0,-8],className:"tip"});
-  m.on("click",e=>{L.DomEvent.stopPropagation(e);show({t:"st",id:name})});
-  stationMarkers[name]=m;
+function lineFeatures(){
+  return Object.values(lineById).map(l=>{
+    const ways=l.geo||[l.s.filter(s=>S[s]).map(s=>[S[s][1],S[s][0]])];
+    return {type:"Feature",properties:{id:l.id,n:l.n,c:l.c,op:l.op,w:l.w,cw:l.cw},geometry:{type:"MultiLineString",coordinates:ways.filter(w=>w.length>1).map(w=>w.map(ll2))}};
+  });
 }
+const kindOf=k=>MS[k]?"metro":MBS[k]?"mb":"rail";
+function stopFeatures(){
+  return Object.keys(stationMarkers).filter(k=>!alias[k]).map(k=>{
+    const st=stopStyle(k),maj=MAJOR.has(k),kind=kindOf(k),ll=SNAP[k]||llOf(k);
+    return {type:"Feature",properties:{k,name:nm(k),kind,fill:st.fillColor,ring:st.color,r:kind==="rail"?(maj?6:4.5):kind==="metro"?4:3.5,sw:kind==="rail"?(maj?2.2:1.6):1.5},geometry:{type:"Point",coordinates:ll2(ll)}};
+  });
+}
+function addStation(name){if(!stationMarkers[name]){stationMarkers[name]=true;queueStops();}}
+function addMetroStation(k){if(!stationMarkers[k]&&!alias[k]){stationMarkers[k]=true;queueStops();}}
+function restyleStops(){queueStops();}
 L_.forEach(l=>{try{addLine(l)}catch(e){console.warn("Línia",l.id,e)}});
 Object.keys(S).forEach(addStation);
-map.on("click",()=>{if(openState)closeSide();});
 
+// zoom thresholds: zoomed out only lines show
 const STOP_Z=10, METRO_Z=12, MB_Z=13, MB_LINE_Z=11;
 let hlSet=null,hlIds=null,openState=null,homeView=null;
-function syncMetro(){
-  const z=map.getZoom();
-  Object.entries(stationMarkers).forEach(([k,m])=>{
-    if(alias[k])return;
-    const minZ=MS[k]?METRO_Z:MBS[k]?MB_Z:STOP_Z;
-    const on=z>=minZ||(hlSet&&hlSet.has(k));
-    if(on&&!map.hasLayer(m))m.addTo(map);else if(!on&&map.hasLayer(m))m.remove();
-  });
-  Object.values(lineById).forEach(l=>{
-    if(l.op!=="mbus")return;
-    const on=z>=MB_LINE_Z||(hlIds&&hlIds.includes(l.id));
-    [l.casing,l.layer].forEach(x=>{if(on&&!map.hasLayer(x))x.addTo(map);else if(!on&&map.hasLayer(x))x.remove();});
-  });
-}
-syncMetro();
-map.on("zoomend",()=>{syncMetro();declutter();});
-const GAP_PX=13;
-function declutter(){
-  const placed=[],ok=p=>placed.every(q2=>Math.abs(q2.x-p.x)>GAP_PX||Math.abs(q2.y-p.y)>GAP_PX);
-  const vis=(m,on)=>{const el=m._path;if(el)el.style.display=on?"":"none";};
-  const rank=k=>(hlSet&&hlSet.has(k)?0:1)*10+(MAJOR.has(k)?0:((linesAt[k]||[]).length>1?1:3));
-  const stops=Object.entries(stationMarkers).filter(([,m])=>map.hasLayer(m)).sort((a,b)=>rank(a[0])-rank(b[0]));
-  const tr=Object.values(trains).map(o=>o.m);
-  const queue=[...stops.filter(([k])=>rank(k)%10<3).map(([,m])=>m),...tr,...stops.filter(([k])=>rank(k)%10>=3).map(([,m])=>m)];
-  queue.forEach(m=>{const p=map.latLngToContainerPoint(m.getLatLng());const on=ok(p);if(on)placed.push(p);vis(m,on);});
-}
-function addMetroStation(k){
-  if(stationMarkers[k]||alias[k])return;
-  const m=L.circleMarker(MS[k].ll,{pane:"stops",radius:4,weight:1.5,fillOpacity:1,...stopStyle(k)});
-  m.bindTooltip(MS[k].name,{direction:"top",offset:[0,-8],className:"tip"});
-  m.on("click",e=>{L.DomEvent.stopPropagation(e);show({t:"st",id:k})});
-  stationMarkers[k]=m;
-}
+function syncMetro(){}      // zoom visibility is handled by layer minzoom
+function declutter(){}      // MapLibre draws on the GPU; no manual decluttering needed
 
 // ---------- TMB METRO ----------
 async function loadMetro(){
@@ -228,8 +280,9 @@ async function loadMetroStations(){
       const k="m"+p.CODI_GRUP_ESTACIO,[lon,lat]=f.geometry.coordinates;
       const st=MS[k]??={name:p.NOM_ESTACIO,ll:[lat,lon],codes:new Set()};
       st.codes.add(p.CODI_ESTACIO);
-      (byLine[p.NOM_LINIA]??=[]).push({k,o:p.ORDRE_ESTACIO});
+      (byLine[p.NOM_LINIA]??=[]).push({k,o:p. ORDRE_ESTACIO});
     });
+    // merge metro stations that sit on top of a rail station (one stop, one panel)
     Object.entries(MS).forEach(([k,st])=>{
       let best=null,bd=350;
       Object.entries(S).forEach(([n,[lo,la]])=>{const d=dist(st.ll,[la,lo]);if(d<bd){bd=d;best=n;}});
@@ -241,11 +294,11 @@ async function loadMetroStations(){
       l.s.forEach(k=>(linesAt[k]??=[]).includes(id)||linesAt[k].push(id));
     });
     Object.keys(MS).forEach(addMetroStation);restyleStops();
-    syncMetro();declutter();if(typeof GRAPH!=="undefined")GRAPH=null;
+    syncMetro();declutter();try{GRAPH=null}catch(e){}
   }catch(e){console.warn("Estacions de metro no carregades:",e);}
 }
 
-// ---------- TMB BUS ----------
+// ---------- TMB BUS (index only; drawn on demand) ----------
 async function loadBus(){
   try{
     const [lr,sr]=await Promise.all([
@@ -253,7 +306,7 @@ async function loadBus(){
       fetch(WORKER+"/tmb/transit/parades")
     ]);
     if(lr.ok)(await lr.json()).features.forEach(f=>{const p=f.properties;
-      const b={id:String(p.NOM_LINIA),n:p.DESC_LINIA||"",c:"#"+(p.COLOR_LINIA||"888888"),light:p.COLOR_TEXT_LINIA==="000000",code:p.CODI_LINIA,order:p. ORDRE_LINIA};
+      const b={id:String(p.NOM_LINIA),n:p.DESC_LINIA||"",c:"#"+(p.COLOR_LINIA||"888888"),light:p.COLOR_TEXT_LINIA==="000000",code:p.CODI_LINIA,order:p.ORDRE_LINIA};
       BUS[b.code]=b;BUS_BY_NAME[b.id]=b;});
     if(sr.ok)(await sr.json()).features.forEach(f=>{const p=f.properties;if(!f.geometry)return;
       const [lon,lat]=f.geometry.coordinates;BSTOP[p.CODI_PARADA]={name:p.NOM_PARADA,ll:[lat,lon]};});
@@ -263,11 +316,14 @@ async function loadBus(){
 
 // ---------- RODALIES LIVE TRAINS ----------
 const lineColor=id=>(lineById[id]&&lineById[id].c)||"#8c9aa0";
-function tween(m,to){
-  const from=m.getLatLng(),t0=performance.now(),D=1500;
-  if(dist(from,to)>20000){m.setLatLng(to);return;}
+let rafT=0;
+function drawTrains(){if(rafT)return;rafT=requestAnimationFrame(()=>{rafT=0;if(!READY)return;
+  setData("trains",Object.values(trains).map(o=>({type:"Feature",properties:{id:o.d.id,line:o.d.line,c:lineColor(o.d.line),dim:!!(hlIds&&!hlIds.includes(o.d.line)),tip:o.tip},geometry:{type:"Point",coordinates:ll2(o.ll)}})));});}
+function tween(o,to){
+  const from=o.ll.slice(),t0=performance.now(),D=1500;
+  if(dist(from,to)>20000){o.ll=to;drawTrains();return;}
   const step=n=>{const k=Math.min(1,(n-t0)/D),e=1-Math.pow(1-k,3);
-    m.setLatLng([from.lat+(to[0]-from.lat)*e,from.lng+(to[1]-from.lng)*e]);if(k<1)requestAnimationFrame(step);};
+    o.ll=[from[0]+(to[0]-from[0])*e,from[1]+(to[1]-from[1])*e];drawTrains();if(k<1)requestAnimationFrame(step);};
   requestAnimationFrame(step);
 }
 async function loadTrains(){
@@ -277,24 +333,17 @@ async function loadTrains(){
     (j.trains||[]).forEach(t=>{
       seen.add(t.id);const to=[t.lat,t.lon];
       let o=trains[t.id];
-      if(!o){
-        const m=L.circleMarker(to,{pane:"trains",...trainStyle(t.line)});
-        m.bindTooltip("",{direction:"top",offset:[0,-8],className:"tip"});
-        m.on("click",e=>{L.DomEvent.stopPropagation(e);if(lineById[t.line])show({t:"ln",id:t.line});});
-        m.addTo(map);o=trains[t.id]={m};
-      }else tween(o.m,to);
+      if(!o)o=trains[t.id]={ll:to};else tween(o,to);
       o.d=t;
       const late=t.next&&t.next.delay!=null&&t.next.delay>=60?` · +${Math.round(t.next.delay/60)} min`:"";
-      o.m.setTooltipContent(`${escH(t.line)} · ${t.st==="STOPPED_AT"?"aturat":"en marxa"}${late}`);
+      o.tip=`${t.line} · ${t.st==="STOPPED_AT"?"aturat":"en marxa"}${late}`;
     });
-    Object.keys(trains).forEach(id=>{if(!seen.has(id)){trains[id].m.remove();delete trains[id];}});
-    styleTrains();declutter();
+    Object.keys(trains).forEach(id=>{if(!seen.has(id))delete trains[id];});
+    drawTrains();
     if(openState==="ln"&&cur)updateLineLive(cur.id);
   }catch(e){console.warn("Trens en directe:",e);}
 }
-function styleTrains(){
-  Object.values(trains).forEach(o=>{const on=!hlIds||hlIds.includes(o.d.line);o.m.setStyle({opacity:on?1:.25,fillOpacity:on?.88:.2});});
-}
+function styleTrains(){drawTrains();}
 
 // ---------- REAL TRACKS via the relay ----------
 const inCat=p=>Array.isArray(p)&&isFinite(p[0])&&isFinite(p[1])&&p[0]>40.3&&p[0]<43.2&&p[1]>-0.3&&p[1]<3.6;
@@ -321,6 +370,7 @@ async function fetchTrack(l){
   }
   return null;
 }
+// join OSM ways end-to-end so curves are continuous (fewer joints, cleaner smoothing)
 function chainWays(ways){
   const left=ways.map(w=>w.slice()),out=[];
   const near=(a,b)=>Math.abs(a[0]-b[0])<2e-5&&Math.abs(a[1]-b[1])<2e-5;
@@ -339,6 +389,7 @@ function chainWays(ways){
   }
   return out;
 }
+// Chaikin corner-cutting: stays inside the original polygon, ends fixed, so it never leaves the track
 function smooth(w,it=2){
   for(let n=0;n<it;n++){
     if(w.length<3)return w;
@@ -349,28 +400,28 @@ function smooth(w,it=2){
   }
   return w;
 }
+// put each stop on its drawn line (nearest point on the track, if within 400 m)
 function nearestOnLines(ll,geos){
-  const p=map.project(ll,16);let best=null,bd=Infinity;
+  const k=Math.cos(ll[0]*R_),P=p=>[p[1]*k,p[0]],p=P(ll);let best=null,bd=Infinity;
   geos.forEach(g=>g.forEach(w=>{for(let i=0;i<w.length-1;i++){
-    const a=map.project(w[i],16),b=map.project(w[i+1],16),dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy;
-    let t=L2?((p.x-a.x)*dx+(p.y-a.y)*dy)/L2:0;t=Math.max(0,Math.min(1,t));
-    const q={x:a.x+t*dx,y:a.y+t*dy},d=(q.x-p.x)**2+(q.y-p.y)**2;
+    const a=P(w[i]),b=P(w[i+1]),dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy;
+    let t=L2?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+    const q=[a[0]+t*dx,a[1]+t*dy],d=(q[0]-p[0])**2+(q[1]-p[1])**2;
     if(d<bd){bd=d;best=q;}}}));
-  if(!best)return null;const r=map.unproject(L.point(best.x,best.y),16);
-  return map.distance(ll,r)<=400?r:null;
+  if(!best)return null;const r=[best[1],best[0]/k];
+  return dist(ll,r)<=400?r:null;
 }
 function snapStops(){
-  Object.entries(stationMarkers).forEach(([k,m])=>{
-    if(!S[k])return;
+  Object.keys(S).forEach(k=>{
     const geos=(linesAt[k]||[]).map(i=>lineById[i]&&lineById[i].geo).filter(Boolean);
     if(!geos.length)return;
-    const r=nearestOnLines([S[k][1],S[k][0]],geos);if(r)m.setLatLng(r);
+    const r=nearestOnLines([S[k][1],S[k][0]],geos);if(r)SNAP[k]=r;
   });
+  queueStops();
 }
 function applyTrack(id,ways){
   const l=lineById[id];if(!l||!ways||!ways.length)return;
-  const g=chainWays(ways).map(w=>smooth(w));
-  l.layer.setLatLngs(g);l.casing.setLatLngs(g);l.geo=g;
+  l.geo=chainWays(ways).map(w=>smooth(w));queueLines();
 }
 async function loadTracks(){
   const todo=[];
@@ -393,32 +444,29 @@ const MB_BBOX="(41.695,1.785,41.765,1.880)";
 const MB_COLORS=["#e58f8f","#8fb8e5","#9fd18f","#e5c58f","#b79fe0","#8fd8cf","#e5a3c8","#c8c08f","#a3b0c0"];
 async function loadManresaBus(){
   let data=null;
-  try{const c=JSON.parse(localStorage.getItem("endavant-mbus")||"null");if(c&&Date.now()-c.t<7*864e5)data=c.d;}catch(e){}
+  try{const c=JSON.parse(localStorage.getItem("endavant-mbus2")||"null");if(c&&Date.now()-c.t<7*864e5)data=c.d;}catch(e){}
   if(!data){
-    const q=`[out:json][timeout:60];rel[type=route][route=bus]${MB_BBOX}->.all;(rel.all[network~"Manresa",i];rel.all[operator~"Manresa",i];rel.all[name~"^(Bus urb|L[0-9]|Línia [0-9])",i];)->.r;.r out geom;`;
+    // one request: routes with geometry + their stop nodes with names (no second query → no 400)
+    const q=`[out:json][timeout:60];rel[type=route][route=bus]${MB_BBOX}->.all;(rel.all[network~"Manresa",i];rel.all[operator~"Manresa",i];rel.all[name~"^(Bus urb|L[0-9]|Línia [0-9])",i];)->.r;.r out geom;node(r.r);out tags;`;
     for(let a=0;a<4&&!data;a++){
       try{const r=await fetch(WORKER+"/osm?data="+encodeURIComponent(q));
         if(!r.ok){await new Promise(t=>setTimeout(t,2500*(a+1)));continue;}
-        const j=await r.json(),lines={};
+        const j=await r.json(),lines={},names={};
+        (j.elements||[]).forEach(el=>{if(el.type==="node")names[el.id]=(el.tags&&el.tags.name)||"";});
         (j.elements||[]).forEach(rel=>{
+          if(rel.type!=="relation")return;
           const t=rel.tags||{},ref=(t.ref||"").trim();if(!ref)return;
-          const L=lines[ref]??={ref,name:t.name||"",colour:t.colour,ways:{},stops:[]};
+          const Ln=lines[ref]??={ref,name:t.name||"",colour:t.colour,ways:{},stops:[]};
           (rel.members||[]).forEach(m=>{
             if(m.type==="way"&&Array.isArray(m.geometry)&&!/platform/.test(m.role||""))
-              L.ways[m.ref]=m.geometry.filter(p=>p&&p.lat!=null).map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)]);
+              Ln.ways[m.ref]=m.geometry.filter(p=>p&&p.lat!=null).map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)]);
             else if(m.type==="node"&&/stop|platform/.test(m.role||"")&&m.lat!=null)
-              L.stops.push({id:m.ref,ll:[+m.lat.toFixed(5),+m.lon.toFixed(5)]});
+              Ln.stops.push({id:m.ref,ll:[+m.lat.toFixed(5),+m.lon.toFixed(5)]});
           });
         });
-        const ids=[...new Set(Object.values(lines).flatMap(l=>l.stops.map(s=>s.id)))];
-        const names={};
-        if(ids.length){
-          const r2=await fetch(WORKER+"/osm?data="+encodeURIComponent(`[out:json][timeout:60];node(id:${ids.join(",")});out tags;`));
-          if(r2.ok)((await r2.json()).elements||[]).forEach(n=>names[n.id]=(n.tags&&n.tags.name)||"");
-        }
         Object.values(lines).forEach(l=>l.stops.forEach(s=>s.name=names[s.id]||"Parada"));
         data=Object.values(lines).map(l=>({...l,ways:Object.values(l.ways)}));
-        try{localStorage.setItem("endavant-mbus",JSON.stringify({t:Date.now(),d:data}))}catch(e){}
+        try{localStorage.setItem("endavant-mbus2",JSON.stringify({t:Date.now(),d:data}))}catch(e){}
       }catch(e){console.warn("Bus Manresa",e);}
     }
   }
@@ -429,21 +477,17 @@ async function loadManresaBus(){
       if(!MBS[k])MBS[k]={name:s.name,ll:s.ll};if(seq[seq.length-1]!==k)seq.push(k);});
     const c=d.colour&&/^#?[0-9a-f]{6}$/i.test(d.colour)?(d.colour[0]==="#"?d.colour:"#"+d.colour):MB_COLORS[i%MB_COLORS.length];
     addLine({id,op:"mbus",c,n:d.name||("Línia "+d.ref),s:seq,geo:chainWays(d.ways).map(w=>smooth(w)),order:i});
-    lineById[id].layer.setStyle({weight:3});lineById[id].casing.setStyle({weight:6});
   });
-  Object.keys(MBS).forEach(k=>{
-    if(stationMarkers[k])return;
-    const m=L.circleMarker(MBS[k].ll,{pane:"stops",radius:3.5,weight:1.4,fillOpacity:1,...stopStyle(k)});
-    m.bindTooltip(MBS[k].name,{direction:"top",offset:[0,-8],className:"tip"});
-    m.on("click",e=>{L.DomEvent.stopPropagation(e);show({t:"st",id:k})});
-    stationMarkers[k]=m;
-  });
-  restyleStops();syncMetro();declutter();buildIndex();GRAPH=null;
+  Object.keys(MBS).forEach(k=>{stationMarkers[k]=true;});
+  queueStops();buildIndex();GRAPH=null;
 }
 
 // ---------- ROUTE PLANNER (engine only; UI calls Endavant.route) ----------
-const SPEED={rod:70,fgc:55,tmb:32,mbus:16,walk:4.5};
-const DWELL={rod:1,fgc:.7,tmb:.5,mbus:.4};
+// Graph: every stop on every line, consecutive stops linked by ride time,
+// stations linked by walking (≤500 m). Dijkstra over (stop, line) states with a
+// transfer penalty; first departures come from the timetables when available.
+const SPEED={rod:70,fgc:55,tmb:32,mbus:16,walk:4.5}; // km/h, rough averages incl. stops
+const DWELL={rod:1,fgc:.7,tmb:.5,mbus:.4};            // min per stop
 const TRANSFER_MIN=5,WALK_MAX=500;
 function stopLL(k){return k.startsWith("mb")?MBS[k]&&MBS[k].ll:MS[k]?MS[k].ll:S[k]?[S[k][1],S[k][0]]:null;}
 function buildGraph(){
@@ -470,6 +514,7 @@ function planRoute(fromLL,toLL){
   GRAPH??=buildGraph();
   const starts=nearestStops(fromLL),ends=new Map(nearestStops(toLL).map(x=>[x.k,x.d]));
   if(!starts.length||!ends.size)return null;
+  // state key = stop|line ; small binary heap
   const H=[],push=x=>{H.push(x);let i=H.length-1;while(i){const p=(i-1)>>1;if(H[p].c<=H[i].c)break;[H[p],H[i]]=[H[i],H[p]];i=p;}},
     pop=()=>{const t=H[0],l=H.pop();if(H.length){H[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<H.length&&H[a].c<H[m].c)m=a;if(b<H.length&&H[b].c<H[m].c)m=b;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m;}}return t;};
   const best={},prev={};
@@ -487,6 +532,7 @@ function planRoute(fromLL,toLL){
     });
   }
   if(!goal)return null;
+  // rebuild and group into legs
   const steps=[];for(let k=goal.key;prev[k];k=prev[k].key)steps.unshift({from:prev[k].key.split("|")[0],...prev[k].e});
   const legs=[];
   steps.forEach(s=>{const last=legs[legs.length-1],id=s.mode==="ride"?s.line:"walk";
@@ -494,6 +540,7 @@ function planRoute(fromLL,toLL){
     else legs.push({mode:s.mode,id,line:s.line?lineById[s.line]:null,from:s.from,to:s.to,min:s.min,stops:[s.from,s.to]});});
   return {min:Math.round(goal.c),transfers:legs.filter(l=>l.mode==="ride").length-1,legs:legs.map(l=>({...l,min:Math.round(l.min),fromName:nm(l.from),toName:nm(l.to)}))};
 }
+// next real departure for a leg, from the timetables (null if none)
 async function legDeparture(leg,afterMs=Date.now()){
   if(leg.mode!=="ride")return null;
   const op=leg.line.op,ops=op==="rod"||op==="fgc"?["rod","fgc"]:[op];
@@ -502,36 +549,48 @@ async function legDeparture(leg,afterMs=Date.now()){
   return m[0]||null;
 }
 window.Endavant={
-  route:(from,to)=>planRoute(from,to),
+  route:(from,to)=>planRoute(from,to),            // from/to: [lat,lon]
   departure:legDeparture,
   stops:()=>Object.keys(GRAPH??=buildGraph()).map(k=>({id:k,name:nm(k),ll:stopLL(k)})),
   resetGraph:()=>{GRAPH=null;}
 };
-pending=0;document.body.classList.remove("loading");
-loadMetro();loadTracks();loadBus();loadTrains();setInterval(loadTrains,20000);
-setTimeout(loadManresaBus,1500);
 
-// ---------- HIGHLIGHT ----------
+// ---------- BOOT (after the map style is ready) ----------
+map.on("load",()=>{
+  READY=true;addLayers();wireEvents();styleBase();
+  setData("lines",lineFeatures());setData("stops",stopFeatures());
+  document.body.classList.remove("loading");pending=0;
+  loadMetro();loadTracks();loadBus();loadTrains();setInterval(loadTrains,20000);
+  setTimeout(loadManresaBus,1500);
+});
+map.on("error",e=>console.warn("Mapa:",e&&e.error&&e.error.message));
+
+// ---------- HIGHLIGHT (fades, never hides) ----------
 const DIM=.22;
+let selKey=null;
+function applyHL(){try{applyHL_();}catch(e){}}
+function applyHL_(){
+  if(!READY)return;
+  Object.keys(lineById).forEach(id=>map.setFeatureState({source:"lines",id},{dim:!!(hlIds&&!hlIds.includes(id))}));
+  Object.keys(stationMarkers).forEach(k=>{if(!alias[k])map.setFeatureState({source:"stops",id:k},{dim:!!(hlSet&&!hlSet.has(k)),sel:k===selKey});});
+  const ids=hlIds||[],ks=hlSet?[...hlSet]:[];
+  map.setFilter("e-mbh",["all",["==",["get","op"],"mbus"],["in",["get","id"],["literal",ids]]]);
+  map.setFilter("e-mbh-case",["all",["==",["get","op"],"mbus"],["in",["get","id"],["literal",ids]]]);
+  map.setFilter("e-s-hl",["in",["get","k"],["literal",ks]]);
+}
 function highlight(ids,sel){
-  hlIds=ids;
-  Object.values(lineById).forEach(l=>{
-    const on=!ids||ids.includes(l.id);
-    l.layer.setStyle({opacity:on?1:DIM});l.casing.setStyle({opacity:on?.9:DIM*.5});
-    if(ids&&on&&map.hasLayer(l.layer))l.layer.bringToFront();
-  });
-  hlSet=ids?new Set(ids.flatMap(i=>lineById[i]?lineById[i].s:[])):null;
-  Object.entries(stationMarkers).forEach(([n,m])=>{
-    const on=!hlSet||hlSet.has(n), metro=!!MS[n];
-    m.setStyle({opacity:on?1:DIM,fillOpacity:on?1:DIM,weight:n===sel?3:(metro?1.5:(MAJOR.has(n)?2.2:1.6))});
-  });
-  syncMetro();styleTrains();declutter();
+  hlIds=ids;selKey=sel||null;
+  hlSet=ids?new Set(ids.flatMap(i=>lineById[i]?lineById[i].s.map(res):[])):null;
+  applyHL();drawTrains();
 }
 
 // ---------- CAMERA ----------
-function padTL(){return openState&&!isMobile()?[Math.min(416,innerWidth)+42,68]:[42,68];}
-function padBR(){return openState&&isMobile()?[26,innerHeight*.38+42]:[42,68];}
-const fly=(b,maxZoom)=>map.flyToBounds(b,{paddingTopLeft:padTL(),paddingBottomRight:padBR(),maxZoom,duration:.8});
+function pads(){
+  const mob=isMobile();
+  return openState&&!mob?{top:68,left:Math.min(416,innerWidth)+42,right:42,bottom:68}
+    :openState&&mob?{top:68,left:26,right:26,bottom:innerHeight*.38+42}:{top:68,left:42,right:42,bottom:68};
+}
+const fly=(b,maxZoom)=>{if(b&&b.isValid&&b.isValid())map.fitBounds(b.ml(),{padding:pads(),maxZoom,duration:800});};
 
 // ---------- SEARCH + LEGEND ----------
 const q=document.getElementById("q"),pop=document.getElementById("pop"),popWrap=document.getElementById("popWrap");
@@ -552,6 +611,7 @@ function buildIndex(){
   ];
 }
 buildIndex();
+// edit distance with an early exit once it passes max
 function lev(a,b,max){
   if(Math.abs(a.length-b.length)>max)return max+1;
   let prev=Array.from({length:b.length+1},(_,i)=>i);
@@ -559,7 +619,7 @@ function lev(a,b,max){
     const cur=[i];let lo=i;
     for(let j=1;j<=b.length;j++){
       cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
-      if(a[i-1]===b[j-2]&&a[i-2]===b[j-1]&&i>1&&j>1)cur[j]=Math.min(cur[j],prev[j-2]+1);
+      if(a[i-1]===b[j-2]&&a[i-2]===b[j-1]&&i>1&&j>1)cur[j]=Math.min(cur[j],prev[j-2]+1); // swapped letters
       if(cur[j]<lo)lo=cur[j];
     }
     if(lo>max)return max+1;prev=cur;
@@ -637,14 +697,11 @@ function pick(r,inPanel){if(!r)return;hidePop();(inPanel?nav:show)({t:r.t,id:r.i
 function clearQuery(){q.value="";results=[];syncText();renderPop();if(openState)closeSide();}
 
 // ---------- DEVICE LOCATION ----------
-let me=null,meAcc=null,meLL=null,meWatch=null;
-map.createPane("me").style.zIndex=440;
+let me=null,meLL=null,meWatch=null;
 function onPos(p){
   meLL=[p.coords.latitude,p.coords.longitude];
-  if(!me){
-    meAcc=L.circle(meLL,{pane:"me",radius:p.coords.accuracy,weight:0,fillColor:"#3b82f6",fillOpacity:.12,interactive:false}).addTo(map);
-    me=L.marker(meLL,{pane:"me",interactive:false,keyboard:false,icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[16,16],iconAnchor:[8,8]})}).addTo(map);
-  }else{me.setLatLng(meLL);meAcc.setLatLng(meLL).setRadius(p.coords.accuracy);}
+  if(!me){const el=document.createElement("div");el.className="me";me=new maplibregl. Marker({element:el}).setLngLat(ll2(meLL)).addTo(map);}
+  else me.setLngLat(ll2(meLL));
   meWaiters.splice(0).forEach(f=>f.ok(meLL));
 }
 let meWaiters=[];
@@ -678,7 +735,7 @@ function renderDeps(box,rows,emptyMsg){
 }
 const fmtClock=ms=>{const d=new Date(ms);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");};
 
-// ---------- SCHEDULED TIMETABLES ----------
+// ---------- SCHEDULED TIMETABLES (/tt, built nightly from GTFS) ----------
 let ttIndex=null,ttCal=null;
 const ttFiles={};
 async function ttLoad(){
@@ -702,6 +759,7 @@ async function ttDeps(ll,ops,maxM=350,horizonH=3){
   await Promise.all(hits.map(async([op,f])=>{
     const k=op+"/"+f;
     if(!ttFiles[k]){try{const r=await fetch("/tt/"+k+".json");ttFiles[k]=r.ok?await r.json():[];}catch(e){ttFiles[k]=[];}}
+    // yesterday's service runs past midnight (times > 24:00)
     [-1,0].forEach(off=>{
       const day=new Date();day.setDate(day.getDate()+off);day.setHours(0,0,0,0);
       const key=ymdLocal(day),cal=ttCal[op]||[];
@@ -714,6 +772,7 @@ async function ttDeps(ll,ops,maxM=350,horizonH=3){
   }));
   return rows;
 }
+// live wins: drop scheduled rows for any line+destination that already has live times
 const mergeDeps=(live,sched)=>{const has=new Set(live.map(x=>x.line+"|"+x.dest));return live.concat(sched.filter(x=>!has.has(x.line+"|"+x.dest)));};
 const toMs=t=>{t=+t;if(!isFinite(t))return null;if(t>1e12)return t;if(t>1e9)return t*1000;return Date.now()+t*1000;};
 async function metroLive(codes,token,ll){
@@ -753,14 +812,14 @@ function show(v){stack=[];render(v);}
 function nav(v){if(cur)stack.push(cur);render(v);}
 function back(){const v=stack.pop();if(v)render(v);}
 function render(v){
-  if(!openState)homeView={c:map.getCenter(),z:map.getZoom()};
+  if(!openState){const c=map.getCenter();homeView={c:[c.lng,c.lat],z:map.getZoom()};}
   stopLive();temp.clearLayers();viewToken++;
   cur=v;openState=v.t;document.body.classList.add("open");hidePop();side.scrollTop=0;
   ({st:viewStation,ln:viewLine,bl:viewBusLine,bs:viewBusStop,res:viewResults,near:viewNear})[v.t](v.id);
   const b=side.querySelector(".back");if(b)b.onclick=back;
 }
 function closeSide(){stopLive();temp.clearLayers();cur=null;stack=[];openState=null;document.body.classList.remove("open");highlight(null);syncText();
-  if(homeView){map.flyTo(homeView.c,homeView.z,{duration:.8});homeView=null;}}
+  if(homeView){map.flyTo({center:homeView.c,zoom:homeView.z,duration:800});homeView=null;}}
 const head=pill=>`<div class="head">${stack.length?`<button class="back" aria-label="Enrere"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>`:""}<span class="pill">${pill}</span></div>`;
 const liveH=t=>`<h5>${t} <span class="liveTag"><i></i>En directe</span></h5><div id="deps"><div class="depNote">Carregant…</div></div>`;
 const closeBtn=document.getElementById("close");
@@ -778,7 +837,7 @@ function viewResults(v){
 function viewStation(k){
   k=res(k);const name=nm(k),codes=codesOf(k),ids=linesAt[k]||[];
   q.value=name;syncText();highlight(ids,k);
-  const rail=!!S[k],mb=!!MBS[k],sch=rail||mb;
+  const rail=!!S[k],mb=!! MBS[k],sch=rail||mb;
   side.innerHTML=`${head("Estació")}<h2>${escH(name)}</h2><div class="meta">${[...new Set(ids.map(i=>OP[lineById[i].op]))].join(" · ")}</div>
   ${codes?liveH(rail?"Metro · properes sortides":"Properes sortides"):""}
   ${sch?`<h5>${codes?"Tren · properes sortides":"Properes sortides"} <span class="schTag">Programat</span></h5><div id="tdeps"><div class="depNote">Carregant…</div></div>`:""}
@@ -815,30 +874,28 @@ async function viewBusLine(code){
     if(tk!==viewToken){busy(-1);return;}
     const g=gr.ok?await gr.json():{features:[]},p=pr.ok?await pr.json():{features:[]};
     if(tk!==viewToken){busy(-1);return;}
-    const bounds=L.latLngBounds([]);
+    const bounds=new Bnds(),lf=[],sf=[];
     (g.features||[]).forEach(f=>{
       if(!f.geometry)return;
-      const c=f.geometry.type==="MultiLineString"?f.geometry.coordinates.map(a=>a.map(x=>[x[1],x[0]])):[f.geometry.coordinates.map(x=>[x[1],x[0]])];
-      L.polyline(c,{pane:"lines",color:casingColor(),weight:7,opacity:.9,interactive:false}).addTo(temp);
-      const pl=L.polyline(c,{pane:"lines",color:b.c,weight:4,lineCap:"round",lineJoin:"round",interactive:false}).addTo(temp);
-      bounds.extend(pl.getBounds());
+      const c=f.geometry.type==="MultiLineString"?f.geometry.coordinates:[f.geometry.coordinates];
+      c.forEach(w=>w.forEach(x=>bounds.extend([x[1],x[0]])));
+      lf.push({type:"Feature",properties:{c:b.c},geometry:{type:"MultiLineString",coordinates:c}});
     });
     const dirs={};
     (p.features||[]).forEach(f=>{
       const pp=f.properties;if(!f.geometry)return;
       const [lon,lat]=f.geometry.coordinates,codeP=pp.CODI_PARADA;
       BSTOP[codeP]??={name:pp.NOM_PARADA,ll:[lat,lon]};
-      (dirs[pp.ID_SENTIT??1]??=[]).push({code:codeP,name:pp.NOM_PARADA,o:pp.ORDRE??pp.ORDRE_PARADA??0});
-      const m=L.circleMarker([lat,lon],{pane:"stops",radius:3.5,weight:1.5,fillOpacity:1,color:casingColor(),fillColor:b.c}).addTo(temp);
-      m.bindTooltip(escH(pp.NOM_PARADA),{direction:"top",offset:[0,-8],className:"tip"});
-      m.on("click",e=>{L.DomEvent.stopPropagation(e);nav({t:"bs",id:codeP});});
+      (dirs[pp.ID_SENTIT??1]??=[]).push({code:codeP,name:pp.NOM_PARADA,o:pp.ORDRE??pp. ORDRE_PARADA??0});
+      sf.push({type:"Feature",properties:{c:b.c,code:codeP,name:pp.NOM_PARADA},geometry:{type:"Point",coordinates:[lon,lat]}});
       bounds.extend([lat,lon]);
     });
+    setData("tmpl",lf);setData("tmps",sf);
     const body=Object.values(dirs).map(arr=>{arr.sort((a,b2)=>a.o-b2.o);
       return `<h5>Cap a ${escH(arr[arr.length-1].name)}</h5><ul class="stopList" style="--c:${b.c}">${arr.map(s=>`<li data-bs="${escH(s.code)}">${escH(s.name)}</li>`).join("")}</ul>`;}).join("");
     document.getElementById("blBody").innerHTML=body||`<div class="depNote">No s'han trobat parades.</div>`;
     side.querySelectorAll("li[data-bs]").forEach(li=>li.onclick=()=>nav({t:"bs",id:li.dataset.bs}));
-    if(bounds.isValid())fly(bounds,15);
+    fly(bounds,15);
   }catch(e){console.warn("Línia de bus:",e);if(tk===viewToken)document.getElementById("blBody").innerHTML=`<div class="depNote">No s'ha pogut carregar la línia.</div>`;}
   busy(-1);
 }
@@ -846,12 +903,14 @@ function viewBusStop(code){
   const s=BSTOP[code];q.value=s?s.name:code;syncText();highlight([]);
   side.innerHTML=`${head("Parada de bus")}<h2>${escH(s?s.name:code)}</h2><div class="meta">Parada ${escH(code)}</div>${liveH("Properes sortides")}`;
   if(s){
-    L.circleMarker(s.ll,{pane:"stops",radius:6,weight:3,fillOpacity:1,...stopStyle()}).addTo(temp);
-    fly(L.latLng(s.ll).toBounds(600),Math.max(map.getZoom(),16));
+    const st=stopStyle();
+    setData("tmps",[{type:"Feature",properties:{c:st.fillColor,code,name:s.name,r:6,sw:3},geometry:{type:"Point",coordinates:ll2(s.ll)}}]);
+    fly(L.latLng(s.ll[0],s.ll[1]).toBounds(600),Math.max(map.getZoom(),16));
   }
   const tk=viewToken;startLive(()=>busLive(code,tk,s&&s.ll));
 }
 
+// rail stations: scheduled Rodalies + FGC departures (no live per-station feed yet)
 async function railSched(ll,token,ops=["rod","fgc"],maxM=450){
   const run=async()=>{
     const box=document.getElementById("tdeps");if(!box||token!==viewToken)return;
