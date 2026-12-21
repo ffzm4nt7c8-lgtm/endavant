@@ -114,7 +114,7 @@ function styleBase(){
     const id=l.id;if(id.startsWith("e-"))return;
     if(l.type==="background")setP(id,"background-color",P.bg);
     else if(l.type==="fill"){
-      setP(id,"fill-color",/water|ocean|lake|river/.test(id)?P.water:/park|wood|forest|grass|green|landcover|landuse/.test(id)?P.green:/building/.test(id)? P.bld:P.land);
+      setP(id,"fill-color",/water|ocean|lake|river/.test(id)?P.water:/park|wood|forest|grass|green|landcover|landuse/.test(id)?P.green:/building/.test(id)?P.bld:P.land);
       setP(id,"fill-outline-color","rgba(0,0,0,0)");}
     else if(l.type==="line"){
       if(/water|river|stream|canal/.test(id))setP(id,"line-color",P.water);
@@ -126,6 +126,7 @@ function styleBase(){
   });
   setP("e-sat","raster-opacity",isSat?1:0);
   const cas=casingColor();["e-l-case","e-mb-case","e-mbh-case","e-tmp-case"].forEach(id=>setP(id,"line-color",cas));
+  setP("e-walk","line-color",isSat||dk?"#f0f1ef":"#16191b");
 }
 function refreshBase(){styleBase();restyleStops();}
 darkMQ.addEventListener("change",refreshBase);
@@ -148,7 +149,8 @@ function addLayers(){
   lineL("e-mb",["==",["get","op"],"mbus"],"cw",MB_LINE_Z);
   lineL("e-mbh",["in",["get","id"],["literal",[]]],"cw");
   map.addLayer({id:"e-tmp-case",type:"line",source:"tmpl",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":casingColor(),"line-width":W(7)}});
-  map.addLayer({id:"e-tmp",type:"line",source:"tmpl",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["get","c"],"line-width":W(4)}});
+  map.addLayer({id:"e-tmp",type:"line",source:"tmpl",filter:["!=",["get","k"],"walk"],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["get","c"],"line-width":W(4)}});
+  map.addLayer({id:"e-walk",type:"line",source:"tmpl",filter:["==",["get","k"],"walk"],layout:{"line-cap":"round"},paint:{"line-color":isSat?"#fff":"#16191b","line-width":3,"line-dasharray":[0.1,2]}});
   const stopL=(id,filter,minzoom)=>map.addLayer({id,type:"circle",source:"stops",filter,minzoom,paint:{
     "circle-radius":["interpolate",["linear"],["zoom"],9,["*",["get","r"],.8],14,["get","r"],17,["*",["get","r"],1.5]],
     "circle-color":["get","fill"],"circle-stroke-color":["get","ring"],
@@ -166,7 +168,14 @@ const setData=(id,features)=>{const s=map.getSource(id);if(s)s.setData({type:"Fe
 let rafL=0,rafS=0;
 const queueLines=()=>{if(!rafL)rafL=requestAnimationFrame(()=>{rafL=0;if(READY)setData("lines",lineFeatures());if(hlIds)applyHL();});};
 const queueStops=()=>{if(!rafS)rafS=requestAnimationFrame(()=>{rafS=0;if(READY)setData("stops",stopFeatures());if(hlIds)applyHL();});};
-function clearTemp(){if(READY){setData("tmpl",[]);setData("tmps",[]);}}
+let marks=[];
+function clearTemp(){marks.forEach(m=>m.remove());marks=[];if(READY){setData("tmpl",[]);setData("tmps",[]);}}
+// small animated pins for route start, changes and destination
+function pin(ll,cls,c,delay){
+  const el=document.createElement("div"),dot=document.createElement("div");el.appendChild(dot);
+  dot.className="pin "+cls;dot.style.setProperty("--c",c||"#16191b");dot.style.animationDelay=(delay||0)+"ms";
+  const m=new maplibregl.Marker({element:el}).setLngLat(ll2(ll)).addTo(map);marks.push(m);return m;
+}
 
 // ---------- tooltip ----------
 const tip=new maplibregl.Popup({closeButton:false,closeOnClick:false,className:"tipPop",offset:12,maxWidth:"320px"});
@@ -190,30 +199,26 @@ function wireEvents(){
     else show({t:"ln",id:p.id});
   });
 }
-// ---------- TOGGLE ----------
-const tg=document.getElementById("toggle"),thumb=document.getElementById("thumb");
-const travel=()=>oMap.offsetWidth;
+// ---------- LAYER BUTTON (beside the island: shows current, hover reveals the other) ----------
+const layerBtn=document.getElementById("layer");
 function positionThumb(){
-  thumb.style.transform=`translateX(${isSat?travel():0}px)`;
-  oMap.classList.toggle("on",!isSat);oSat.classList.toggle("on",isSat);
-  tg.setAttribute("aria-checked",isSat);
+  layerBtn.classList.toggle("sat",isSat);
+  layerBtn.setAttribute("aria-label",isSat?"Capa: Satèl·lit. Canvia a Mapa":"Capa: Mapa. Canvia a Satèl·lit");
 }
-let drag=null;
-tg.addEventListener("pointerdown",e=>{drag={x:e.clientX,start:isSat?travel():0,moved:false,cur:0};tg.setPointerCapture(e.pointerId);});
-tg.addEventListener("pointermove",e=>{
-  if(!drag)return;const dx=e.clientX-drag.x;
-  if(Math.abs(dx)>3){drag.moved=true;tg.classList.add("dragging");}
-  if(drag.moved){const x=Math.max(0,Math.min(travel(),drag.start+dx));thumb.style.transform=`translateX(${x}px)`;drag.cur=x;}
-});
-tg.addEventListener("pointerup",()=>{
-  if(!drag)return;tg.classList.remove("dragging");
-  setBase(drag.moved?drag.cur>travel()/2:!isSat);drag=null;
+layerBtn.addEventListener("click",()=>{
+  setBase(!isSat);
+  layerBtn.classList.remove("flip");void layerBtn.offsetWidth;layerBtn.classList.add("flip");
 });
 positionThumb();
 
+// ---------- ABOUT ----------
 infoBtn.onclick=e=>{e.stopPropagation();about.classList.toggle("show");};
 document.addEventListener("click",e=>{if(!about.contains(e.target)&&!infoBtn.contains(e.target))about.classList.remove("show");});
+const hideAbout=()=>about.classList.remove("show");
 
+// ---------- STATS (one visit per session; votes) ----------
+try{if(!sessionStorage.getItem("endavant-v")){sessionStorage.setItem("endavant-v","1");fetch(WORKER+"/stats/hit",{keepalive:true}).catch(()=>{});}}catch(e){}
+const vote=v=>fetch(WORKER+"/stats/vote?v="+v,{keepalive:true}).catch(()=>{});
 // ---------- LINES & STATIONS ----------
 const trains={};
 const SNAP={}; // stop key -> [lat,lon] snapped onto its line
@@ -280,7 +285,7 @@ async function loadMetroStations(){
       const k="m"+p.CODI_GRUP_ESTACIO,[lon,lat]=f.geometry.coordinates;
       const st=MS[k]??={name:p.NOM_ESTACIO,ll:[lat,lon],codes:new Set()};
       st.codes.add(p.CODI_ESTACIO);
-      (byLine[p.NOM_LINIA]??=[]).push({k,o:p. ORDRE_ESTACIO});
+      (byLine[p.NOM_LINIA]??=[]).push({k,o:p.ORDRE_ESTACIO});
     });
     // merge metro stations that sit on top of a rail station (one stop, one panel)
     Object.entries(MS).forEach(([k,st])=>{
@@ -482,10 +487,7 @@ async function loadManresaBus(){
   queueStops();buildIndex();GRAPH=null;
 }
 
-// ---------- ROUTE PLANNER (engine only; UI calls Endavant.route) ----------
-// Graph: every stop on every line, consecutive stops linked by ride time,
-// stations linked by walking (≤500 m). Dijkstra over (stop, line) states with a
-// transfer penalty; first departures come from the timetables when available.
+// ---------- ROUTE PLANNER ----------
 const SPEED={rod:70,fgc:55,tmb:32,mbus:16,walk:4.5}; // km/h, rough averages incl. stops
 const DWELL={rod:1,fgc:.7,tmb:.5,mbus:.4};            // min per stop
 const TRANSFER_MIN=5,WALK_MAX=500;
@@ -512,9 +514,9 @@ function nearestStops(ll,n=4,maxM=1500){
 }
 function planRoute(fromLL,toLL){
   GRAPH??=buildGraph();
-  const starts=nearestStops(fromLL),ends=new Map(nearestStops(toLL).map(x=>[x.k,x.d]));
+  let starts=nearestStops(fromLL);if(!starts.length)starts=nearestStops(fromLL,4,4000);
+  const ends=new Map(nearestStops(toLL).map(x=>[x.k,x.d]));
   if(!starts.length||!ends.size)return null;
-  // state key = stop|line ; small binary heap
   const H=[],push=x=>{H.push(x);let i=H.length-1;while(i){const p=(i-1)>>1;if(H[p].c<=H[i].c)break;[H[p],H[i]]=[H[i],H[p]];i=p;}},
     pop=()=>{const t=H[0],l=H.pop();if(H.length){H[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<H.length&&H[a].c<H[m].c)m=a;if(b<H.length&&H[b].c<H[m].c)m=b;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m;}}return t;};
   const best={},prev={};
@@ -532,7 +534,6 @@ function planRoute(fromLL,toLL){
     });
   }
   if(!goal)return null;
-  // rebuild and group into legs
   const steps=[];for(let k=goal.key;prev[k];k=prev[k].key)steps.unshift({from:prev[k].key.split("|")[0],...prev[k].e});
   const legs=[];
   steps.forEach(s=>{const last=legs[legs.length-1],id=s.mode==="ride"?s.line:"walk";
@@ -540,7 +541,6 @@ function planRoute(fromLL,toLL){
     else legs.push({mode:s.mode,id,line:s.line?lineById[s.line]:null,from:s.from,to:s.to,min:s.min,stops:[s.from,s.to]});});
   return {min:Math.round(goal.c),transfers:legs.filter(l=>l.mode==="ride").length-1,legs:legs.map(l=>({...l,min:Math.round(l.min),fromName:nm(l.from),toName:nm(l.to)}))};
 }
-// next real departure for a leg, from the timetables (null if none)
 async function legDeparture(leg,afterMs=Date.now()){
   if(leg.mode!=="ride")return null;
   const op=leg.line.op,ops=op==="rod"||op==="fgc"?["rod","fgc"]:[op];
@@ -549,7 +549,7 @@ async function legDeparture(leg,afterMs=Date.now()){
   return m[0]||null;
 }
 window.Endavant={
-  route:(from,to)=>planRoute(from,to),            // from/to: [lat,lon]
+  route:(from,to)=>planRoute(from,to),
   departure:legDeparture,
   stops:()=>Object.keys(GRAPH??=buildGraph()).map(k=>({id:k,name:nm(k),ll:stopLL(k)})),
   resetGraph:()=>{GRAPH=null;}
@@ -591,7 +591,6 @@ function pads(){
     :openState&&mob?{top:68,left:26,right:26,bottom:innerHeight*.38+42}:{top:68,left:42,right:42,bottom:68};
 }
 const fly=(b,maxZoom)=>{if(b&&b.isValid&&b.isValid())map.fitBounds(b.ml(),{padding:pads(),maxZoom,duration:800});};
-
 // ---------- SEARCH + LEGEND ----------
 const q=document.getElementById("q"),pop=document.getElementById("pop"),popWrap=document.getElementById("popWrap");
 const syncText=()=>document.body.classList.toggle("hasText",!!q.value);
@@ -674,7 +673,7 @@ function renderPop(){
   pop.innerHTML=q.value.trim()?itemsHTML(results,6):legendHTML();
   popWrap.classList.add("show");
 }
-q.addEventListener("focus",renderPop);
+q.addEventListener("focus",()=>{hideAbout();renderPop();});
 q.addEventListener("click",()=>{quiet=false;renderPop();});
 q.addEventListener("input",()=>{syncText();quiet=false;results=find(q.value);act=0;if(openState==="res"){renderResults();return}renderPop();});
 q.addEventListener("keydown",e=>{
@@ -700,7 +699,7 @@ function clearQuery(){q.value="";results=[];syncText();renderPop();if(openState)
 let me=null,meLL=null,meWatch=null;
 function onPos(p){
   meLL=[p.coords.latitude,p.coords.longitude];
-  if(!me){const el=document.createElement("div");el.className="me";me=new maplibregl. Marker({element:el}).setLngLat(ll2(meLL)).addTo(map);}
+  if(!me){const el=document.createElement("div");el.className="me";me=new maplibregl.Marker({element:el}).setLngLat(ll2(meLL)).addTo(map);}
   else me.setLngLat(ll2(meLL));
   meWaiters.splice(0).forEach(f=>f.ok(meLL));
 }
@@ -811,14 +810,16 @@ let cur=null,stack=[],viewToken=0;
 function show(v){stack=[];render(v);}
 function nav(v){if(cur)stack.push(cur);render(v);}
 function back(){const v=stack.pop();if(v)render(v);}
+const card=document.querySelector(".card");
+function morph(){card.classList.remove("morph");void card.offsetWidth;card.classList.add("morph");}
 function render(v){
   if(!openState){const c=map.getCenter();homeView={c:[c.lng,c.lat],z:map.getZoom()};}
-  stopLive();temp.clearLayers();viewToken++;
-  cur=v;openState=v.t;document.body.classList.add("open");hidePop();side.scrollTop=0;
-  ({st:viewStation,ln:viewLine,bl:viewBusLine,bs:viewBusStop,res:viewResults,near:viewNear})[v.t](v.id);
+  stopLive();temp.clearLayers();viewToken++;hideAbout();
+  cur=v;openState=v.t;document.body.classList.add("open");hidePop();side.scrollTop=0;morph();
+  ({st:viewStation,ln:viewLine,bl:viewBusLine,bs:viewBusStop,res:viewResults,near:viewNear,rt:viewRoute})[v.t](v.id);
   const b=side.querySelector(".back");if(b)b.onclick=back;
 }
-function closeSide(){stopLive();temp.clearLayers();cur=null;stack=[];openState=null;document.body.classList.remove("open");highlight(null);syncText();
+function closeSide(){stopLive();temp.clearLayers();cur=null;stack=[];openState=null;document.body.classList.remove("open");highlight(null);syncText();morph();
   if(homeView){map.flyTo({center:homeView.c,zoom:homeView.z,duration:800});homeView=null;}}
 const head=pill=>`<div class="head">${stack.length?`<button class="back" aria-label="Enrere"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>`:""}<span class="pill">${pill}</span></div>`;
 const liveH=t=>`<h5>${t} <span class="liveTag"><i></i>En directe</span></h5><div id="deps"><div class="depNote">Carregant…</div></div>`;
@@ -837,12 +838,14 @@ function viewResults(v){
 function viewStation(k){
   k=res(k);const name=nm(k),codes=codesOf(k),ids=linesAt[k]||[];
   q.value=name;syncText();highlight(ids,k);
-  const rail=!!S[k],mb=!! MBS[k],sch=rail||mb;
+  const rail=!!S[k],mb=!!MBS[k],sch=rail||mb;
   side.innerHTML=`${head("Estació")}<h2>${escH(name)}</h2><div class="meta">${[...new Set(ids.map(i=>OP[lineById[i].op]))].join(" · ")}</div>
+  <button class="go" id="goBtn" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Com hi vaig</button>
   ${codes?liveH(rail?"Metro · properes sortides":"Properes sortides"):""}
   ${sch?`<h5>${codes?"Tren · properes sortides":"Properes sortides"} <span class="schTag">Programat</span></h5><div id="tdeps"><div class="depNote">Carregant…</div></div>`:""}
   <h5>Línies</h5>${ids.map(i=>{const l=lineById[i];return `<div class="lineRow" data-line="${i}">${chip(i)}<div><div class="t">${escH(l.n)}</div><div class="o">${OP[l.op]}</div></div></div>`}).join("")}`;
   side.querySelectorAll(".lineRow").forEach(r=>r.onclick=()=>nav({t:"ln",id:r.dataset.line}));
+  document.getElementById("goBtn").onclick=()=>nav({t:"rt",id:k});
   const tk=viewToken;
   if(codes)startLive(()=>metroLive(codes,tk,llOf(k)));
   if(rail)railSched(llOf(k),tk);else if(mb)railSched(llOf(k),tk,["mbus"],80);
@@ -918,6 +921,74 @@ async function railSched(ll,token,ops=["rod","fgc"],maxM=450){
     if(token===viewToken)renderDeps(box,rows,ttIndex?"No hi ha sortides programades les properes hores.":"Els horaris encara no estan disponibles.");
   };
   run();const iv=setInterval(()=>{if(token!==viewToken){clearInterval(iv);return;}run();},60000);
+}
+
+// ---------- FARES (ATM integrated zones, estimate) ----------
+// 2027 prices (from 1 Jan 2027). Zones are rings around Barcelona, approximated by distance.
+const FARE_SINGLE=[3.00,4.30,5.60,7.20,9.15,10.65,12.05];
+const FARE_CASUAL=[13.60,26.10,35.30,45.25,51.80,55.05,58.20];
+const BCN=[41.387,2.170],RINGS=[7,16,26,38,52,66,80]; // km, outer edge of zones 1–7
+const zoneOf=ll=>{const d=dist(BCN,ll)/1000;for(let i=0;i<RINGS.length;i++)if(d<=RINGS[i])return i+1;return 0;};
+const eur=n=>n.toFixed(2).replace(".",",")+" €";
+function fareOf(r){
+  const rides=r.legs.filter(l=>l.mode==="ride");if(!rides.length)return null;
+  if(rides.every(l=>l.line.op==="mbus"))return {local:true};
+  const zs=rides.flatMap(l=>l.stops.map(s=>zoneOf(stopLL(s))));
+  if(zs.includes(0))return {outside:true};
+  const z=Math.max(...zs)-Math.min(...zs)+1;
+  return {z,single:FARE_SINGLE[z-1],casual:FARE_CASUAL[z-1]/10};
+}
+function fareH(f){
+  if(!f)return "";
+  if(f.local)return `<div class="fare"><b>Bus urbà</b><span>Bitllet senzill de Manresa · aprox.</span></div>`;
+  if(f.outside)return `<div class="fare"><b>Tarifa per distància</b><span>Fora de l'àrea integrada · consulta Renfe</span></div>`;
+  return `<div class="fare"><b>${eur(f.single)}</b><span>Bitllet senzill · ${f.z} zon${f.z===1?"a":"es"} · aprox.</span><b>${eur(f.casual)}</b><span>per viatge amb T-casual</span></div>`;
+}
+
+// ---------- ROUTE VIEW (always from where you are) ----------
+const walkMin=(a,b)=>Math.max(1,Math.round(dist(a,b)*1.3/1000/SPEED.walk*60));
+const walkIcon=`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4" r="1.6"/><path d="M10 21l2-6 3 3v3M9 11l3-3 3 3 3 1M12 8l-1 5"/></svg>`;
+async function viewRoute(k){
+  k=res(k);const name=nm(k),to=llOf(k),tk=viewToken;
+  q.value="→ "+name;syncText();highlight(null);
+  side.innerHTML=`${head("Ruta")}<h2>Cap a ${escH(name)}</h2><div class="meta" id="rtMeta"><span class="dots"><i></i><i></i><i></i></span> Buscant on ets…</div><div id="rtBody"></div>`;
+  let from;
+  try{from=await getLocation();}catch(e){
+    if(tk===viewToken)document.getElementById("rtMeta").textContent="Activa la ubicació al navegador per calcular la ruta.";return;}
+  if(tk!==viewToken)return;
+  const r=planRoute(from,to);
+  const meta=document.getElementById("rtMeta"),body=document.getElementById("rtBody");
+  if(!r||!r.legs.length){meta.textContent=dist(from,to)<800?"Ja hi ets gairebé: és a pocs minuts a peu.":"No he trobat cap ruta des d'on ets.";return;}
+  const first=r.legs[0],w0=first.mode==="ride"?walkMin(from,stopLL(first.from)):0;
+  const total=r.min,arr=new Date(Date.now()+total*60000);
+  const rides=r.legs.filter(l=>l.mode==="ride"),tr=Math.max(0,rides.length-1);
+  meta.innerHTML=`<b class="big">${total} min</b> · arribada ${fmtClock(arr.getTime())} · ${tr?tr+" transbord"+(tr>1?"s":""):"directe"}`;
+  let i=0;
+  const legs=[];
+  if(w0>1)legs.push(`<div class="leg walk" style="--i:${i++}"><span class="lic">${walkIcon}</span><div><div class="t">Camina fins a ${escH(nm(first.from))}</div><div class="o">${w0} min</div></div></div>`);
+  r.legs.forEach((l,j)=>{
+    if(l.mode==="walk"){legs.push(`<div class="leg walk" style="--i:${i++}"><span class="lic">${walkIcon}</span><div><div class="t">Canvia a peu a ${escH(l.toName)}</div><div class="o">${l.min} min</div></div></div>`);return;}
+    const n=l.stops.length-1,isChange=j>0;
+    legs.push(`<div class="leg ride${isChange?" chg":""}" style="--i:${i++};--c:${l.line.c}">${chip(l.line.id)}<div><div class="t">${escH(l.fromName)} → ${escH(l.toName)}</div><div class="o">${n} parad${n===1?"a":"es"} · ${l.min} min<span class="when" id="when${j}"></span></div></div></div>`);
+  });
+  legs.push(`<div class="leg end" style="--i:${i++}"><span class="lic dst"></span><div><div class="t">${escH(name)}</div><div class="o">Arribada ${fmtClock(arr.getTime())}</div></div></div>`);
+  body.innerHTML=`<div class="legs">${legs.join("")}</div>${fareH(fareOf(r))}
+    <div class="vote" id="vote"><span>T'ha servit aquesta ruta?</span><button data-v="up" aria-label="Sí">👍</button><button data-v="down" aria-label="No">👎</button></div>`;
+  document.getElementById("vote").onclick=e=>{const b=e.target.closest("button[data-v]");if(!b)return;vote(b.dataset.v);
+    const box=document.getElementById("vote");box.classList.add("done");box.innerHTML=`<span>Gràcies!</span>`;};
+  highlight(rides.map(l=>l.line.id),k);
+  const wf=[];
+  if(w0>1)wf.push([from,stopLL(first.from)]);
+  r.legs.filter(l=>l.mode==="walk").forEach(l=>wf.push([stopLL(l.from),stopLL(l.to)]));
+  setData("tmpl",wf.map(p=>({type:"Feature",properties:{k:"walk"},geometry:{type:"LineString",coordinates:p.map(ll2)}})));
+  let d=200;
+  rides.forEach((l,j)=>{pin(stopLL(l.from),j?"chg":"st",l.line.c,d);d+=160;});
+  pin(to,"dst","#16191b",d);
+  const b=new Bnds([from,to]);rides.forEach(l=>l.stops.forEach(s=>b.extend(stopLL(s))));
+  fly(b.pad(.08),15);
+  if(rides[0]){const j=r.legs.indexOf(rides[0]);
+    legDeparture(rides[0],Date.now()+w0*60000).then(dp=>{const el=document.getElementById("when"+j);
+      if(dp&&el&&tk===viewToken)el.innerHTML=` · surt a les <b>${fmtClock(dp.ms)}</b>`;}).catch(()=>{});}
 }
 
 // ---------- CLOSEST STOPS ----------
